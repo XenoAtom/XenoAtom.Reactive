@@ -39,8 +39,8 @@ public sealed class BindableGenerator : IIncrementalGenerator
             .WithTrackingName(TypesStep);
 
         context.RegisterSourceOutput(types, static (context, type) => context.AddSource(
-            $"{type[0].Type.FileName}.Bindable.g.cs",
-            SourceText.From(BindableWriter.Write(type), Encoding.UTF8)));
+            $"{type.FileName}.Bindable.g.cs",
+            SourceText.From(BindableWriter.Write(type.Properties), Encoding.UTF8)));
     }
 
     private static (BindablePropertyModel? Model, BindableError? Error) CreateModel(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
@@ -51,6 +51,16 @@ public sealed class BindableGenerator : IIncrementalGenerator
             : (BindablePropertyModel.Create(context, property, syntax, cancellationToken), null);
     }
 
-    private static IEnumerable<EquatableArray<BindablePropertyModel>> GroupByType(ImmutableArray<BindablePropertyModel> properties)
-        => properties.GroupBy(static property => property.Type).Select(static type => new EquatableArray<BindablePropertyModel>([.. type]));
+    private static IEnumerable<(string FileName, EquatableArray<BindablePropertyModel> Properties)> GroupByType(ImmutableArray<BindablePropertyModel> properties)
+    {
+        // For the compiler two files are the same when their names differ only in the case, and it would refuse all of them.
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var type in properties.GroupBy(static property => property.Type))
+        {
+            var fileName = type.Key.FileName;
+            counts.TryGetValue(fileName, out var count);
+            counts[fileName] = ++count;
+            yield return (count == 1 ? fileName : $"{fileName}.{count}", new EquatableArray<BindablePropertyModel>([.. type]));
+        }
+    }
 }

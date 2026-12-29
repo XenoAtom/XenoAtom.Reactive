@@ -254,6 +254,15 @@ public sealed class BindableGeneratorTests
     }
 
     [TestMethod]
+    public void Classes_WhoseNamesDifferOnlyInTheCase_HaveTwoFiles()
+    {
+        // The compiler takes the names of generated files for equal then, and leaves out all that the generator writes.
+        var project = new TestProject("public partial class Io { [Bindable] public partial int X { get; set; } } public partial class IO { [Bindable] public partial int X { get; set; } }");
+        project.Emit();
+        Assert.HasCount(2, project.Generated);
+    }
+
+    [TestMethod]
     public void Class_CanHaveMoreThan64Properties()
     {
         var properties = string.Join("\n", Enumerable.Range(0, 130).Select(static i => $"[Bindable] public partial int P{i} {{ get; set; }}"));
