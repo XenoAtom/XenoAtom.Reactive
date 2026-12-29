@@ -158,6 +158,27 @@ public sealed class LiveStateTests
     });
 
     [TestMethod]
+    public void Set_OfAValueThatCannotBeCompared_IsAChange()
+    {
+        var picky = new LiveState<Picky>(new Picky(1));
+        picky.Set(new Picky(Picky.Bad));
+        Assert.AreEqual(Picky.Bad, picky.Value.Number);
+        TestLoop.Run(loop =>
+        {
+            var shown = 0;
+            var run = new TestRun(() => shown = picky.Value.Number);
+            run.Update();
+            picky.Set(new Picky(2));
+            loop.Turn();
+            run.Update();
+            picky.Set(new Picky(Picky.Bad));
+            loop.Turn();
+            run.Update();
+            Assert.AreEqual(Picky.Bad, shown);
+        });
+    }
+
+    [TestMethod]
     public void LastValue_IsAlwaysShown_WithManyWriters()
     {
         const int writers = 3, writes = 20_000;

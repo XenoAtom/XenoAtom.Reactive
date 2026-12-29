@@ -156,7 +156,7 @@ public sealed class LiveState<T> : ReactiveValue
             _hasNext = false;
         }
 
-        if (!EqualityComparer<T>.Default.Equals(_value, value))
+        if (!AreEqual(_value, value))
         {
             Change(ReactiveContext.Current, value);
         }
@@ -209,7 +209,7 @@ public sealed class LiveState<T> : ReactiveValue
             }
 
             _state = States.Read;
-            if (!_hasNext || EqualityComparer<T>.Default.Equals(_value, _next))
+            if (!_hasNext || AreEqual(_value, _next))
             {
                 _hasNext = false;
                 return;
@@ -244,9 +244,25 @@ public sealed class LiveState<T> : ReactiveValue
             next = _next;
         }
 
-        if (!EqualityComparer<T>.Default.Equals(_value, next))
+        if (!AreEqual(_value, next))
         {
             Change(context, next);
+        }
+    }
+
+    /// <summary>
+    /// Compares two values. Those that cannot be compared are different: an exception would come out in a turn of the loop or in a run
+    /// that has not set the value, and the value would be lost.
+    /// </summary>
+    private static bool AreEqual(T left, T right)
+    {
+        try
+        {
+            return EqualityComparer<T>.Default.Equals(left, right);
+        }
+        catch
+        {
+            return false;
         }
     }
 
