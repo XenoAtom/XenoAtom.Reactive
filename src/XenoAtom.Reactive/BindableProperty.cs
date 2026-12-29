@@ -152,9 +152,25 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
         storage.NotifyChanged(owner, Id);
     }
 
-    private Binding<T> GetSource(object owner)
+    /// <summary>Ends the following of a source. The property has the value again that it had before.</summary>
+    internal void RemoveSource(object owner)
     {
-        var source = _storage(owner).GetBoundSource(owner, Id);
+        ref var storage = ref _storage(owner);
+        storage.VerifyAccess(owner);
+        storage.SetBoundSource(owner, this, Id, default);
+        storage.NotifyChanged(owner, Id);
+    }
+
+    internal override Binding GetBoundSource(object owner)
+    {
+        ref var storage = ref _storage(owner);
+        storage.VerifyAccess(owner);
+        return storage.GetBoundSource(owner, Id);
+    }
+
+    internal Binding<T> GetSource(object owner)
+    {
+        var source = GetBoundSource(owner);
         return source.IsEmpty ? default : new Binding<T>(source.Owner, (BindingAccessor<T>)source.Accessor);
     }
 }

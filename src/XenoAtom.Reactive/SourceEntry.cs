@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using XenoAtom.Reactive.Inspection;
 
 namespace XenoAtom.Reactive;
 
@@ -37,6 +38,21 @@ internal struct SourceEntry
 
         Debug.Assert(source is ReactiveValue);
         return ref Unsafe.As<ReactiveValue>(source).Entry;
+    }
+
+    /// <summary>Tells the listener of the thread about a write, and marks all runs that read the value.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void TellAndMarkReaders(ReactiveContext context, DispatcherObject source, int id)
+    {
+        try
+        {
+            ChangeListener.Written(context, source, id);
+        }
+        finally
+        {
+            // Also when the listener throws: a run must not miss a change.
+            Get(source, id).MarkReaders(source, id, context.Running);
+        }
     }
 
     /// <summary>Marks all runs that read the value.</summary>

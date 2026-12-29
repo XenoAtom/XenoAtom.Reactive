@@ -32,6 +32,9 @@ public abstract class BindingAccessor
     /// </summary>
     public bool IsCorrected { get; }
 
+    /// <summary>Gets what a property follows. It is empty when it follows nothing.</summary>
+    internal virtual Binding GetBoundSource(object owner) => default;
+
     /// <summary>
     /// Returns the name of the property.
     /// </summary>

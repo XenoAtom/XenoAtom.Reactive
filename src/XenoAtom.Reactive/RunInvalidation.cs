@@ -23,12 +23,7 @@ public readonly struct RunInvalidation
     /// Gets the value that has changed. The run has read it, or a computed value that depends on it. It is empty after
     /// <see cref="Run.Invalidate"/>.
     /// </summary>
-    public Binding Source => _source switch
-    {
-        BindableTable table => new Binding(table.Owner!, table.GetAccessor(_id)),
-        ReactiveValue value => new Binding(value, value.GetAccessor()),
-        _ => default,
-    };
+    public Binding Source => Diagnostics.GetBinding(_source, _id);
 
     /// <summary>
     /// Gets the run that has changed the value, or <see langword="null"/> for a change outside of runs, such as one of an event handler.

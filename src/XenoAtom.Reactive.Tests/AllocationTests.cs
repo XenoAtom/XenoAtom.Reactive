@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Reactive.Inspection;
+
 namespace XenoAtom.Reactive.Tests;
 
 [TestClass]
@@ -67,6 +69,32 @@ public sealed class AllocationTests
             slider.Value = i + 0.5;
             run.Update();
         });
+    }
+
+    [TestMethod]
+    public void WritesWithAListener_AllocateNothing()
+    {
+        var (service, state) = (new Service(), new State<int>(1));
+        var twice = new Computed<double>(() => service.Limit * 2);
+        var run = new TestRunWithoutLog(() => _ = twice.Value + state.Value);
+        var listener = new CountingListener();
+        listener.Start();
+        try
+        {
+            AssertAllocatesNothing(i =>
+            {
+                service.Limit = i;
+                state.Value = i;
+                run.Update();
+            });
+        }
+        finally
+        {
+            listener.Stop();
+        }
+
+        Assert.IsGreaterThan(0, listener.Writes);
+        Assert.IsGreaterThan(0, listener.Wakes);
     }
 
     [TestMethod]
@@ -137,5 +165,16 @@ public sealed class AllocationTests
     private sealed class TestRunWithoutLog(Action action) : Run
     {
         protected override void Execute() => action();
+    }
+
+    private sealed class CountingListener : ChangeListener
+    {
+        public int Writes { get; private set; }
+
+        public int Wakes { get; private set; }
+
+        protected override void OnWritten(Binding value, Run? writer) => Writes += value.IsEmpty ? 0 : 1;
+
+        protected override void OnWoken(Run run, in RunInvalidation reason) => Wakes += reason.Source.IsEmpty ? 0 : 1;
     }
 }

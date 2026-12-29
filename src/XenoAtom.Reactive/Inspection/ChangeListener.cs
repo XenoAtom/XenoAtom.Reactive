@@ -1,0 +1,142 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Reactive.Inspection;
+
+/// <summary>
+/// Is told about each write on its thread, and about each run that the write wakes, for example to keep a log.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A write is told first, then the runs that it wakes. A write of an equal value is none. A property is told once a run has read it or
+/// it has followed a source: before, nobody can be woken.
+/// </para>
+/// <para>
+/// The methods are called in the middle of a write. They must not throw. What they read is no dependency of the run that writes, and
+/// what they write themselves is not told.
+/// </para>
+/// </remarks>
+public abstract class ChangeListener
+{
+    // The listeners of all threads. A write looks here first, because nearly always there is none.
+    private static int s_count;
+
+    private ReactiveContext? _context;
+    private bool _isBusy;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ChangeListener"/> class.
+    /// </summary>
+    protected ChangeListener()
+    {
+    }
+
+    /// <summary>Gets a value indicating whether a thread has a listener.</summary>
+    internal static bool IsAnyStarted
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => s_count != 0;
+    }
+
+    /// <summary>
+    /// Starts to listen to the writes on the calling thread.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The thread has a listener already, or this one listens to another thread.</exception>
+    public void Start()
+    {
+        var context = ReactiveContext.Current;
+        if (context.Listener is not null)
+        {
+            throw new InvalidOperationException("This thread has a listener already. Stop it first.");
+        }
+
+        if (Interlocked.CompareExchange(ref _context, context, null) is not null)
+        {
+            throw new InvalidOperationException("This listener listens to another thread.");
+        }
+
+        context.Listener = this;
+        Interlocked.Increment(ref s_count);
+    }
+
+    /// <summary>
+    /// Ends to listen. Nothing happens when this listener has not started.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">This listener listens to another thread.</exception>
+    public void Stop()
+    {
+        var context = _context;
+        if (context is null)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(context, ReactiveContext.Current))
+        {
+            throw new InvalidOperationException("This listener listens to another thread. Stop it there.");
+        }
+
+        context.Listener = null;
+        _context = null;
+        Interlocked.Decrement(ref s_count);
+    }
+
+    /// <summary>
+    /// Called after a value has changed, before the runs that have read it are told.
+    /// </summary>
+    /// <param name="value">The value: its owner is an object with bindable properties, or a value such as a <see cref="State{T}"/>.</param>
+    /// <param name="writer">The run that has written it, or <see langword="null"/> outside of runs, such as in an event handler.</param>
+    protected abstract void OnWritten(Binding value, Run? writer);
+
+    /// <summary>
+    /// Called when a valid run becomes invalid. Computed values between the write and the run are not told.
+    /// </summary>
+    /// <param name="run">The run.</param>
+    /// <param name="reason">The value that was written, and the run that has written it.</param>
+    protected abstract void OnWoken(Run run, in RunInvalidation reason);
+
+    /// <summary>Tells the listener of a thread about a write, if there is one.</summary>
+    internal static void Written(ReactiveContext context, DispatcherObject source, int id)
+    {
+        if (context.Listener is { _isBusy: false } listener)
+        {
+            var (value, writer) = (Diagnostics.GetBinding(source, id), context.Running);
+            using (context.LeaveRuns())
+            {
+                listener._isBusy = true;
+                try
+                {
+                    listener.OnWritten(value, writer);
+                }
+                finally
+                {
+                    listener._isBusy = false;
+                }
+            }
+        }
+    }
+
+    /// <summary>Tells the listener of this thread about a run that has become invalid, if there is one.</summary>
+    internal static void Woken(Run run, in RunInvalidation reason)
+    {
+        var context = ReactiveContext.Current;
+        if (context.Listener is { _isBusy: false } listener)
+        {
+            using (context.LeaveRuns())
+            {
+                listener._isBusy = true;
+                try
+                {
+                    listener.OnWoken(run, reason);
+                }
+                finally
+                {
+                    listener._isBusy = false;
+                }
+            }
+        }
+    }
+}

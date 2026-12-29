@@ -6,6 +6,7 @@
 | [Bindable properties](bindable-properties.md) | `[Bindable]`, bindings, `Source<T>`, the messages of the generator |
 | [Runs](runs.md) | What runs again after a change, in which order, and what a run can write |
 | [Dispatcher](dispatcher.md) | The thread of an app, `await`, and a loop of your own |
+| [Inspection](inspection.md) | For tools: what a run has read, where a value comes from, who has written it, and another value for a while |
 | [Performance](performance.md) | What a read, a write and an object cost |
 
 ## How it fits together

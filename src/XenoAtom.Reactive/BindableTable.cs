@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using XenoAtom.Reactive.Inspection;
 
 namespace XenoAtom.Reactive;
 
@@ -97,6 +98,12 @@ internal sealed class BindableTable : DispatcherObject
         context.Changes++;
         ref var entry = ref GetEntry(id);
         entry.Version++;
+        if (ChangeListener.IsAnyStarted)
+        {
+            SourceEntry.TellAndMarkReaders(context, this, id);
+            return;
+        }
+
         entry.MarkReaders(this, id, context.Running);
     }
 

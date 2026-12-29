@@ -176,7 +176,9 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
 
     private BindingAccessor<T> GetAccessor() => Accessor ?? throw new InvalidOperationException("The binding is empty.");
 
-    private BindableProperty<T> GetProperty()
+    /// <summary>Gets the accessor of a property that can follow another value.</summary>
+    /// <exception cref="InvalidOperationException">The binding is empty, or the property cannot follow another value.</exception>
+    internal BindableProperty<T> GetProperty()
     {
         var accessor = GetAccessor();
         if (accessor.IsReadOnly || accessor.Property is not { } property)

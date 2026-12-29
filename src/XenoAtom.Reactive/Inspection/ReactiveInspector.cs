@@ -1,0 +1,91 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Reactive.Inspection;
+
+/// <summary>
+/// Looks at values and runs from outside, for tools that show how an app works. Looking changes nothing: nothing is computed, and no run
+/// depends on what it has looked at.
+/// </summary>
+public static class ReactiveInspector
+{
+    /// <summary>
+    /// Gets what a run has read, in the order of the reads: in the last run, or until now when it is running.
+    /// </summary>
+    /// <param name="run">The run.</param>
+    /// <returns>
+    /// The properties and values, each one once. It is empty before the first run and for a disposed run. The result keeps the objects in
+    /// memory.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="run"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The run belongs to another thread.</exception>
+    public static Binding[] GetReads(Run run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        run.VerifyAccess();
+        return run.GetReads();
+    }
+
+    /// <summary>
+    /// Gets what the function of a <see cref="Computed{T}"/> has read when it ran last.
+    /// </summary>
+    /// <param name="value">The computed value. Any other value has read nothing.</param>
+    /// <returns>The properties and values, each one once. It is empty when nobody has read the computed value yet.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The value belongs to another thread.</exception>
+    public static Binding[] GetReads(ReactiveValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        value.VerifyAccess();
+        return value.Computation is { } function ? GetReads(function) : [];
+    }
+
+    /// <summary>
+    /// Gets where the value of a property comes from.
+    /// </summary>
+    /// <param name="property">The property.</param>
+    /// <returns>The origin. Ask again with its <see cref="ValueOrigin.Source"/> for the next step.</returns>
+    /// <exception cref="ArgumentException"><paramref name="property"/> is empty.</exception>
+    /// <exception cref="InvalidOperationException">The object of the property, or of one that it follows, belongs to another thread.</exception>
+    public static ValueOrigin GetOrigin(Binding property)
+    {
+        if (property.IsEmpty)
+        {
+            throw new ArgumentException("The binding is empty.", nameof(property));
+        }
+
+        var source = property.Accessor.GetBoundSource(property.Owner);
+        if (source.Owner is PropertyOverride)
+        {
+            return new ValueOrigin(ValueOriginKind.Override, source, Function: null);
+        }
+
+        // The last step says whether the value can be written: a write goes there.
+        var last = property;
+        for (var next = source; !next.IsEmpty; next = next.Accessor.GetBoundSource(next.Owner))
+        {
+            last = next;
+        }
+
+        if (last.Owner is ReactiveValue { Computation: not null } function)
+        {
+            return new ValueOrigin(ValueOriginKind.Function, source, function);
+        }
+
+        var kind = source.IsEmpty ? ValueOriginKind.Own : last.Accessor.IsReadOnly ? ValueOriginKind.ReadOnly : ValueOriginKind.Writable;
+        return new ValueOrigin(kind, source, Function: null);
+    }
+
+    /// <summary>
+    /// Gives a property another value for a while, whatever it follows. <see cref="PropertyOverride.Restore"/> gives the source back.
+    /// </summary>
+    /// <typeparam name="T">The type of the property.</typeparam>
+    /// <param name="property">The property. An override that it has already ends, and the new one gives back what was there before both.</param>
+    /// <param name="value">The value. A write to the property changes it.</param>
+    /// <returns>The override. It ends by itself when the app binds or unbinds the property.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The property cannot be bound, see <see cref="Binding{T}.BindTo"/>, or its object belongs to another thread.
+    /// </exception>
+    public static PropertyOverride Override<T>(Binding<T> property, T value) => new PropertyOverride<T>(property, value);
+}

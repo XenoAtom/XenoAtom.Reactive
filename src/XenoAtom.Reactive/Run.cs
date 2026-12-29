@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using XenoAtom.Reactive.Inspection;
 
 namespace XenoAtom.Reactive;
 
@@ -246,8 +247,42 @@ public abstract class Run : DispatcherObject, IDisposable
             return;
         }
 
-        OnInvalidated(new RunInvalidation(source, id, writer));
+        Tell(new RunInvalidation(source, id, writer));
     }
+
+    /// <summary>Tells whoever has the run that it has become invalid, and the listener of the thread.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Tell(in RunInvalidation invalidation)
+    {
+        if (ChangeListener.IsAnyStarted)
+        {
+            TellListener(invalidation);
+            return;
+        }
+
+        OnInvalidated(invalidation);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void TellListener(in RunInvalidation invalidation)
+    {
+        try
+        {
+            if (this is not ComputedRun)
+            {
+                ChangeListener.Woken(this, invalidation);
+            }
+        }
+        finally
+        {
+            // Also when the listener throws: a run must not miss a change.
+            OnInvalidated(invalidation);
+        }
+    }
+
+    /// <summary>Gets what this run has read, each value once: until now while it runs, otherwise in the last run.</summary>
+    internal Binding[] GetReads()
+        => [.. _links.Take(IsRunning ? _cursor : _count).Select(static link => Diagnostics.GetBinding(link.Source, link.Id)).Distinct()];
 
     /// <summary>
     /// Gets a value indicating whether the run does not even have to look at its links. It has to when it is marked, when it is not
@@ -368,7 +403,7 @@ public abstract class Run : DispatcherObject, IDisposable
             var writer = context.TakeWriterDuringRun(this);
             if (!IsDisposed && NeedsToRun(context, outer, out var link) && !IsDisposed)
             {
-                OnInvalidated(new RunInvalidation(link.Source, link.Id, writer));
+                Tell(new RunInvalidation(link.Source, link.Id, writer));
             }
         }
     }

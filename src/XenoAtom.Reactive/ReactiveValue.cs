@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using XenoAtom.Reactive.Inspection;
 
 namespace XenoAtom.Reactive;
 
@@ -98,6 +99,12 @@ public abstract class ReactiveValue : DispatcherObject
     {
         context.Changes++;
         Entry.Version++;
+        if (ChangeListener.IsAnyStarted)
+        {
+            SourceEntry.TellAndMarkReaders(context, this, id: 0);
+            return;
+        }
+
         Entry.MarkReaders(this, id: 0, context.Running);
     }
 }

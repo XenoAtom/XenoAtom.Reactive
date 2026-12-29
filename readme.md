@@ -14,6 +14,7 @@ It is made for [XenoAtom.UI](https://github.com/XenoAtom/XenoAtom.UI) on the des
 - **Two-way binding** without copies: `slider.Bind.Value.BindTo(service.Bind.Limit)`.
 - **[Runs](https://github.com/XenoAtom/XenoAtom.Reactive/blob/main/doc/runs.md)** in a fixed order, only those that are necessary, and a message with names when two of them never settle.
 - **[A dispatcher](https://github.com/XenoAtom/XenoAtom.Reactive/blob/main/doc/dispatcher.md)** with `Post`, `InvokeAsync` and `await`. Your app brings the loop.
+- **[Inspection](https://github.com/XenoAtom/XenoAtom.Reactive/blob/main/doc/inspection.md)** for tools: what a run has read, where a value comes from, and who has written it.
 - **[Fast](https://github.com/XenoAtom/XenoAtom.Reactive/blob/main/doc/performance.md)**: no allocation for reads, writes and runs, no reflection, ready for trimming and NativeAOT.
 
 ## 🚀 Quick start

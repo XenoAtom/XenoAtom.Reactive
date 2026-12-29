@@ -19,6 +19,14 @@ internal static class Diagnostics
         _ => Describe(source.GetType()),
     };
 
+    /// <summary>Gets the binding for the source of a link, or an empty one.</summary>
+    public static Binding GetBinding(DispatcherObject? source, int id) => source switch
+    {
+        BindableTable table => new Binding(table.Owner!, table.GetAccessor(id)),
+        ReactiveValue value => new Binding(value, value.GetAccessor()),
+        _ => default,
+    };
+
     /// <summary>Describes a property of an object.</summary>
     public static string Describe(object? owner, string? property)
     {
