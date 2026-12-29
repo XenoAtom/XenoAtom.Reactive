@@ -11,7 +11,10 @@ namespace XenoAtom.Reactive;
 /// <summary>What the library keeps for a value that somebody reads. 16 bytes.</summary>
 internal struct SourceEntry
 {
-    /// <summary>Another number after each change.</summary>
+    /// <summary>
+    /// Another number after each change. It starts again after 2^32 of them: a run would miss the changes only when it does not run for
+    /// exactly this number of changes, or a multiple. A larger number would cost 8 bytes for each link and for each value.
+    /// </summary>
     public int Version;
 
     /// <summary>

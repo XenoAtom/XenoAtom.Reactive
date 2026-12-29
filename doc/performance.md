@@ -1,6 +1,6 @@
 # Performance
 
-Reads, writes and runs allocate nothing once a run has run for the first time. The tests check this.
+Reads, writes and runs allocate nothing once a run has run for the first time. The tests check this. A run allocates when it reads something new: a link, and a small list for a value with a second reader. The list goes with the last reader, so that a value without readers keeps nothing.
 
 ## Reads and writes
 

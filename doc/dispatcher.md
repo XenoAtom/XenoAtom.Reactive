@@ -82,4 +82,4 @@ Dispatcher to get there, or a LiveState<T> for a value that another thread produ
 
 When the host stops, its objects are free again. Without a host nothing checks the threads.
 
-This holds for all values, for runs, and for each object with bindable properties, also without a base class. An object that derives from `DispatcherObject` has `CheckAccess()`, `VerifyAccess()` and its `Dispatcher` too, and a framework can give it to a dispatcher itself with `TryAcquire`.
+This holds for all values, for runs, and for each object with bindable properties, also without a base class. Without one, each class of a hierarchy is checked on its own, and each group of 64 properties: a run that reads `circle.Radius` does not give the `Width` of its base class `Shape` to the dispatcher. An object that derives from `DispatcherObject` has `CheckAccess()`, `VerifyAccess()` and its `Dispatcher` too, and a framework can give it to a dispatcher itself with `TryAcquire`.

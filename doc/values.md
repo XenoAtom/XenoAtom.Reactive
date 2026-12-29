@@ -93,7 +93,7 @@ level.Set(peak);
 
 `Set` never waits for the app, and wakes it only when somebody has read the value before. So many writes cause one update for each frame, and the last one counts. The value does not change in the middle of a turn of the loop.
 
-Without a dispatcher nobody can wake the reader. Then a read gets the last value.
+Without a dispatcher nobody can wake the reader. Then the next read of `Value` gets the last value, and marks the runs that have read the one before.
 
 ## AsyncState
 
