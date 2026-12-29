@@ -270,6 +270,9 @@ public abstract class Run : DispatcherObject, IDisposable
     /// </summary>
     private bool HasNewValue(ReactiveContext context, out Link newer)
     {
+        // Before anything changes: another thread must not get to the state of a run that is in use.
+        Acquire(context);
+
         // A change from here on marks the run again: the function of a computed value can start a loader, which writes something that this
         // run has looked at already.
         _states = (_states & ~States.Invalid) | States.Checking;
@@ -303,7 +306,6 @@ public abstract class Run : DispatcherObject, IDisposable
                 }
             }
 
-            Acquire(context);
             return IsInvalid;
         }
         catch

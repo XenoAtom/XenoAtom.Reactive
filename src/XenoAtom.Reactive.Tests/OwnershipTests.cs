@@ -85,6 +85,44 @@ public sealed class OwnershipTests
     }
 
     [TestMethod]
+    public void ComputedValue_ReadOutsideOfRuns_CannotBeUsedByAnotherThread() => TestLoop.Run(static loop =>
+    {
+        // No run has read the value itself, but its function has read something that belongs to the dispatcher.
+        var (state, other, count) = (new State<int>(1), new State<int>(1), 0);
+        Computed<int>? twice = null;
+        var isAsked = false;
+        twice = new Computed<int>(() =>
+        {
+            count++;
+            if (isAsked)
+            {
+                Ask();
+            }
+
+            return state.Value * 2;
+        });
+        Assert.AreEqual(2, twice.Value);
+
+        // The other thread leaves the function as it is, so that it does not run without a reason.
+        Ask();
+        other.Value++;
+        Assert.AreEqual((2, 1), (twice.Value, count));
+
+        // The same while the function runs. It does not read itself.
+        isAsked = true;
+        state.Value = 2;
+        Assert.AreEqual(4, twice.Value);
+
+        void Ask() => TestLoop.OnOtherThread(() =>
+        {
+            var exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = twice!.Peek());
+            Assert.Contains("belongs to the dispatcher of another thread", exception.Message);
+            exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = twice!.Value);
+            Assert.Contains("belongs to the dispatcher of another thread", exception.Message);
+        });
+    });
+
+    [TestMethod]
     public void TryAcquire_GivesAFreeObjectToOneOfTwoThreads()
     {
         var first = new TestLoop();

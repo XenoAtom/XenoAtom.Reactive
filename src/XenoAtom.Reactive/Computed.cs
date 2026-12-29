@@ -196,6 +196,8 @@ internal abstract class ComputedRun() : Run(isConnected: false)
     {
         if (IsBusy)
         {
+            // Maybe on another thread.
+            VerifyAccess(context);
             return false;
         }
 
