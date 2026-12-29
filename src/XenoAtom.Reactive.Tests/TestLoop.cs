@@ -19,6 +19,9 @@ internal class TestLoop : DispatcherHost
     /// <summary>Gets or sets a value indicating whether the loop cannot be woken.</summary>
     public bool FailsToWake { get; set; }
 
+    /// <summary>Gets or sets what is called on the thread that wakes the loop.</summary>
+    public Action? WhenWoken { get; set; }
+
     /// <summary>Runs code while a loop runs on this thread. The test makes its turns itself with <see cref="Turn"/>.</summary>
     public static void Run(Action<TestLoop> test)
     {
@@ -106,6 +109,7 @@ internal class TestLoop : DispatcherHost
         }
 
         _signal.Set();
+        WhenWoken?.Invoke();
     }
 }
 

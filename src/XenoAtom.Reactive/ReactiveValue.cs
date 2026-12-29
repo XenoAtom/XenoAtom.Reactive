@@ -23,6 +23,9 @@ public abstract class ReactiveValue : DispatcherObject
     /// </summary>
     public string? Name { get; init; }
 
+    /// <summary>What this value is called in messages, such as <c>State&lt;Int32&gt; "count"</c>.</summary>
+    internal virtual string Description => Name is null ? Diagnostics.Describe(GetType()) : $"{Diagnostics.Describe(GetType())} \"{Name}\"";
+
     /// <summary>Gets the accessor for a <see cref="Binding"/> to this value.</summary>
     internal abstract BindingAccessor GetAccessor();
 
@@ -48,6 +51,22 @@ public abstract class ReactiveValue : DispatcherObject
     /// <summary>Called when no run reads the value any more.</summary>
     internal virtual void OnLastReaderGone()
     {
+    }
+
+    /// <summary>
+    /// Compares two values that come from another thread. Those that cannot be compared are different: an exception would come out in a
+    /// turn of the loop or in a run that has not set the value, and the value would be lost.
+    /// </summary>
+    private protected static bool AreEqual<T>(T left, T right)
+    {
+        try
+        {
+            return EqualityComparer<T>.Default.Equals(left, right);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>Checks the thread, and makes the run that is running depend on this value.</summary>

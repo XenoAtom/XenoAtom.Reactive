@@ -14,7 +14,7 @@ internal static class Diagnostics
     {
         null => "nothing",
         BindableTable table => Describe(table.Owner, table.TryGetAccessor(id)?.Name),
-        ReactiveValue { Name: { } name } => $"{Describe(source.GetType())} \"{name}\"",
+        ReactiveValue value => value.Description,
         Run run => run.ToString(),
         _ => Describe(source.GetType()),
     };

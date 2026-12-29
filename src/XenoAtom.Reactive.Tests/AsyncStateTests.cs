@@ -236,6 +236,66 @@ public sealed class AsyncStateTests
     });
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Value_AndIsLoading_BelongToTheDispatcher_ForARunOfBefore(bool readsIsLoading)
+    {
+        // The run does not read again after the start. It only compares the one value that it has read.
+        var log = Create(out var loads);
+        var run = new TestRun(() => _ = readsIsLoading ? log.IsLoading : log.Value.IsLoading);
+        run.Update();
+        TestLoop.Run(loop =>
+        {
+            Assert.IsFalse(run.Update());
+            TestLoop.OnOtherThread(() => loads[0].Source.SetResult("first"));
+            Assert.AreEqual(("loading", true), (Describe(log.Value), log.IsLoading));
+            TestLoop.OnOtherThread(() => Assert.ThrowsExactly<InvalidOperationException>(log.Dispose));
+            loop.Turn();
+            Assert.IsTrue(run.IsInvalid);
+            Assert.AreEqual(("first", false), (Describe(log.Value), log.IsLoading));
+        });
+    }
+
+    [TestMethod]
+    public void Value_AndIsLoading_ChangeInTheSameTurn() => TestLoop.Run(static loop =>
+    {
+        // The loop turns as soon as it is woken, while the thread of the loader has not come back yet.
+        var log = Create(out var loads);
+        var run = new TestRun(() => _ = $"{log.Value} {log.IsLoading}");
+        run.Update();
+        using var woken = new AutoResetEvent(false);
+        using var turned = new AutoResetEvent(false);
+        loop.WhenWoken = () =>
+        {
+            woken.Set();
+            turned.WaitOne(30_000);
+        };
+        var worker = new Thread(() => loads[0].Source.SetResult("first"));
+        worker.Start();
+        Assert.IsTrue(woken.WaitOne(30_000));
+        loop.WhenWoken = null;
+        loop.Turn();
+        var shown = (Describe(log.Value), log.IsLoading);
+        turned.Set();
+        worker.Join();
+        Assert.AreEqual(("first", false), shown);
+    });
+
+    [TestMethod]
+    public void Value_AndIsLoading_ChangeTogether_AfterAWakeThatHasFailed() => TestLoop.Run(static loop =>
+    {
+        var log = Create(out var loads);
+        var run = new TestRun(() => _ = $"{log.Value} {log.IsLoading}");
+        run.Update();
+        loop.FailsToWake = true;
+        TestLoop.OnOtherThread(() => loads[0].Source.SetResult("first"));
+        loop.FailsToWake = false;
+        loop.Turn();
+        Assert.IsTrue(run.IsInvalid);
+        Assert.AreEqual(("first", false), (Describe(log.Value), log.IsLoading));
+    });
+
+    [TestMethod]
     public void Reload_GoesOn_WhenAHookThrows()
     {
         var log = Create(out var loads);
@@ -385,11 +445,12 @@ public sealed class AsyncStateTests
             _ = value.Value;
             value.Reload();
         }).Update());
-        Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() =>
+        var exception = Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() =>
         {
             _ = value.IsLoading;
             value.Reload();
         }).Update());
+        Assert.StartsWith("AsyncState<Int32>.IsLoading is written in TestRun", exception.Message);
         Assert.ThrowsExactly<InvalidOperationException>(() => new Computed<int>(() =>
         {
             value.Reload();

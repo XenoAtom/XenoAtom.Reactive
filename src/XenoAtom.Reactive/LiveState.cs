@@ -142,32 +142,6 @@ public sealed class LiveState<T> : ReactiveValue
         return true;
     }
 
-    /// <summary>Checks that the calling thread and the current run can call <see cref="SetNow"/>.</summary>
-    internal void VerifySetNow()
-    {
-        var context = ReactiveContext.Current;
-        VerifyAccess(context);
-        VerifyWrite(context, isCorrected: false);
-    }
-
-    /// <summary>Writes the value on the thread of the reads: the next read gets it. It replaces a value that waits to be read.</summary>
-    internal void SetNow(T value)
-    {
-        lock (_lock)
-        {
-            _next = value;
-            _hasNext = false;
-
-            // The next value comes in a turn of the loop again, also when nobody has read the last one.
-            _state = States.Read;
-        }
-
-        if (!AreEqual(_value, value))
-        {
-            Change(ReactiveContext.Current, value);
-        }
-    }
-
     /// <summary>Under the lock: gets the dispatcher that has to be told about the next value, or <see langword="null"/>.</summary>
     private Dispatcher? StartPost()
     {
@@ -276,22 +250,6 @@ public sealed class LiveState<T> : ReactiveValue
         if (!AreEqual(_value, next))
         {
             Change(context, next);
-        }
-    }
-
-    /// <summary>
-    /// Compares two values. Those that cannot be compared are different: an exception would come out in a turn of the loop or in a run
-    /// that has not set the value, and the value would be lost.
-    /// </summary>
-    private static bool AreEqual(T left, T right)
-    {
-        try
-        {
-            return EqualityComparer<T>.Default.Equals(left, right);
-        }
-        catch
-        {
-            return false;
         }
     }
 

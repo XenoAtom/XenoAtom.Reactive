@@ -24,10 +24,16 @@ namespace XenoAtom.Reactive;
 public sealed class AsyncState<T> : IDisposable
 {
     private readonly Func<CancellationToken, Task<T>> _load;
-    private readonly LiveState<AsyncValue<T>> _value = new(Loading.Instance);
-    private readonly LiveState<bool> _isLoading = new(true);
+
+    // What runs read. The two belong to the same thread, and change together.
+    private readonly Part<AsyncValue<T>> _value;
+    private readonly Part<bool> _isLoading;
     private readonly Lock _lock = new();
+
+    // The next three are used under the lock: the load that counts, and what the two values do not say yet.
     private CancellationTokenSource? _current;
+    private AsyncValue<T>? _result;
+    private bool _hasNews;
     private bool _isStarted;
     private bool _isDisposed;
 
@@ -40,6 +46,8 @@ public sealed class AsyncState<T> : IDisposable
     {
         ArgumentNullException.ThrowIfNull(load);
         _load = load;
+        _value = new Part<AsyncValue<T>>(this, nameof(Value), Loading.Instance);
+        _isLoading = new Part<bool>(this, nameof(IsLoading), true);
     }
 
     /// <summary>
@@ -51,8 +59,9 @@ public sealed class AsyncState<T> : IDisposable
     {
         get
         {
-            Start();
-            return _value.Value;
+            var context = ReactiveContext.Current;
+            Start(context);
+            return _value.Read(context);
         }
     }
 
@@ -67,8 +76,9 @@ public sealed class AsyncState<T> : IDisposable
     {
         get
         {
-            Start();
-            return _isLoading.Value;
+            var context = ReactiveContext.Current;
+            Start(context);
+            return _isLoading.Read(context);
         }
     }
 
@@ -79,8 +89,10 @@ public sealed class AsyncState<T> : IDisposable
     /// <exception cref="InvalidOperationException">The value belongs to another thread.</exception>
     public AsyncValue<T> Peek()
     {
-        Start();
-        return _value.Peek();
+        using (Run.Untracked())
+        {
+            return Value;
+        }
     }
 
     /// <summary>
@@ -95,10 +107,11 @@ public sealed class AsyncState<T> : IDisposable
     public void Reload()
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        _value.VerifySetNow();
-        _isLoading.VerifySetNow();
+        var context = ReactiveContext.Current;
+        _value.VerifyWrite(context);
+        _isLoading.VerifyWrite(context);
         _isStarted = true;
-        Load();
+        Load(context);
     }
 
     /// <summary>
@@ -109,14 +122,22 @@ public sealed class AsyncState<T> : IDisposable
     {
         _value.VerifyAccess();
         _isDisposed = true;
+        CancellationTokenSource? previous;
+        lock (_lock)
+        {
+            (previous, _current) = (_current, null);
+
+            // The two values do not change now: a run can dispose what it has read.
+            _hasNews = true;
+        }
+
         try
         {
-            SetCurrent(null)?.Cancel();
+            previous?.Cancel();
         }
         finally
         {
-            // Not SetNow: a run can dispose what it has read.
-            _isLoading.Set(false);
+            PostNews();
         }
     }
 
@@ -126,48 +147,45 @@ public sealed class AsyncState<T> : IDisposable
     /// <returns>The text.</returns>
     public override string? ToString() => Value.Value?.ToString();
 
-    private void Start()
+    private void Start(ReactiveContext context)
     {
-        var context = ReactiveContext.Current;
         _value.VerifyAccess(context);
         if (!_isStarted && !_isDisposed)
         {
             _isStarted = true;
-            Load();
+            Load(context);
         }
 
-        if (context.Tracker is not null && !_value.BelongsTo(context))
-        {
-            // A run reads one of the two, and both belong to its dispatcher: they change together, in a turn of the loop.
-            lock (_lock)
-            {
-                _value.BringUpToDate(context);
-                _isLoading.BringUpToDate(context);
-            }
-        }
+        BringUpToDate(context, acquires: context.Tracker is not null);
     }
 
-    private void Load()
+    private void Load(ReactiveContext context)
     {
         var cancellation = new CancellationTokenSource();
         try
         {
-            SetCurrent(cancellation)?.Cancel();
+            CancellationTokenSource? previous;
+            lock (_lock)
+            {
+                (previous, _current) = (_current, cancellation);
+            }
+
+            previous?.Cancel();
         }
         finally
         {
             // Whoever waits for the end of the last load can have started another one, disposed this object, or thrown.
             if (IsCurrent(cancellation))
             {
-                Load(cancellation);
+                Load(context, cancellation);
             }
         }
     }
 
-    private void Load(CancellationTokenSource cancellation)
+    private void Load(ReactiveContext context, CancellationTokenSource cancellation)
     {
         Task<T> task;
-        using (ReactiveContext.Current.LeaveRuns())
+        using (context.LeaveRuns())
         {
             try
             {
@@ -180,33 +198,29 @@ public sealed class AsyncState<T> : IDisposable
         }
 
         // The loader can have started another load, or disposed this object.
-        if (!IsCurrent(cancellation))
+        if (task.IsCompleted && IsCurrent(cancellation))
         {
+            lock (_lock)
+            {
+                // A result that nobody has got yet is out of date.
+                (_current, _result, _hasNews) = (null, null, false);
+            }
+
+            Set(context, GetResult(task), isLoading: false);
+            return;
+        }
+
+        try
+        {
+            if (IsCurrent(cancellation))
+            {
+                _isLoading.Set(context, true);
+            }
+        }
+        finally
+        {
+            // Also when a run that is marked has thrown, and for a load that does not count: its exception is not to be reported.
             _ = CompleteAsync(task, cancellation);
-        }
-        else if (task.IsCompleted)
-        {
-            SetCurrent(null);
-            try
-            {
-                _value.SetNow(GetResult(task));
-            }
-            finally
-            {
-                // A run that is marked can throw. The load is over all the same.
-                _isLoading.SetNow(false);
-            }
-        }
-        else
-        {
-            try
-            {
-                _isLoading.SetNow(true);
-            }
-            finally
-            {
-                _ = CompleteAsync(task, cancellation);
-            }
         }
     }
 
@@ -223,12 +237,95 @@ public sealed class AsyncState<T> : IDisposable
                 return;
             }
 
-            _current = null;
-            _value.Set(result);
-            _isLoading.Set(false);
+            (_current, _result, _hasNews) = (null, result, true);
         }
 
         cancellation.Dispose();
+        PostNews();
+    }
+
+    /// <summary>Gives the news to the dispatcher that the two values belong to. Without one, the next read gets them.</summary>
+    private void PostNews()
+    {
+        if (_value.OwnerDispatcher is { } dispatcher)
+        {
+            dispatcher.Host?.TryPost(PostedAction.Create(static state => state.ReceiveInTurn(), this), dispatcher);
+        }
+    }
+
+    private void ReceiveInTurn()
+    {
+        // The host can have been started again, on another thread.
+        var context = ReactiveContext.Current;
+        if (_value.BelongsTo(context))
+        {
+            Receive(context);
+        }
+    }
+
+    /// <summary>
+    /// Before a read: gets the news, unless they come in a turn of the loop, and gives the two values to the dispatcher of a run.
+    /// </summary>
+    private void BringUpToDate(ReactiveContext context, bool acquires)
+    {
+        if (_value.OwnerDispatcher is not null)
+        {
+            return;
+        }
+
+        Receive(context);
+        if (acquires && context.Dispatcher is not null)
+        {
+            _value.Acquire(context);
+            _isLoading.Acquire(context);
+
+            // A load can have ended just before, when there was nobody to tell.
+            bool hasNews;
+            lock (_lock)
+            {
+                hasNews = _hasNews;
+            }
+
+            if (hasNews)
+            {
+                PostNews();
+            }
+        }
+    }
+
+    private void Receive(ReactiveContext context)
+    {
+        AsyncValue<T>? result;
+        bool isLoading;
+        lock (_lock)
+        {
+            if (!_hasNews)
+            {
+                return;
+            }
+
+            result = _result;
+            isLoading = _current is not null;
+            (_result, _hasNews) = (null, false);
+        }
+
+        Set(context, result, isLoading);
+    }
+
+    private void Set(ReactiveContext context, AsyncValue<T>? result, bool isLoading)
+    {
+        try
+        {
+            if (result is { } value)
+            {
+                _value.Set(context, value);
+            }
+        }
+        finally
+        {
+            // A run that is marked can throw. The load is over all the same.
+            _isLoading.Set(context, isLoading);
+        }
     }
 
     private static AsyncValue<T> GetResult(Task<T> task)
@@ -251,13 +348,50 @@ public sealed class AsyncState<T> : IDisposable
         }
     }
 
-    private CancellationTokenSource? SetCurrent(CancellationTokenSource? cancellation)
+    /// <summary>One of the two values.</summary>
+    private sealed class Part<TValue>(AsyncState<T> state, string property, TValue value) : ReactiveValue
     {
-        lock (_lock)
+        private TValue _value = value;
+
+        internal override string Description => $"{Diagnostics.Describe(typeof(AsyncState<T>))}.{property}";
+
+        public TValue Read(ReactiveContext context)
         {
-            var previous = _current;
-            _current = cancellation;
-            return previous;
+            TrackRead(context);
+            return _value;
+        }
+
+        public void Set(ReactiveContext context, TValue value)
+        {
+            if (!AreEqual(_value, value))
+            {
+                _value = value;
+                NotifyChanged(context);
+            }
+        }
+
+        public void VerifyWrite(ReactiveContext context)
+        {
+            VerifyAccess(context);
+            VerifyWrite(context, isCorrected: false);
+        }
+
+        internal override bool BringUpToDate(ReactiveContext context)
+        {
+            // A run has read one of the two before a dispatcher has started. Both go to the dispatcher.
+            state.BringUpToDate(context, acquires: true);
+            return base.BringUpToDate(context);
+        }
+
+        internal override BindingAccessor GetAccessor() => Accessor.Instance;
+
+        private sealed class Accessor() : BindingAccessor<TValue>(nameof(Value), isReadOnly: true, isCorrected: false)
+        {
+            public static readonly Accessor Instance = new();
+
+            public override TValue GetValue(object owner) => ((Part<TValue>)owner).Read(ReactiveContext.Current);
+
+            public override void SetValue(object owner, TValue value) => throw CreateReadOnlyException(owner);
         }
     }
 }
