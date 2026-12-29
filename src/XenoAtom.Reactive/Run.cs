@@ -275,8 +275,8 @@ public abstract class Run : DispatcherObject, IDisposable
         }
         finally
         {
-            // Also when the listener throws: a run must not miss a change.
-            if (!IsDisposed)
+            // Also when the listener throws: a run must not miss a change. The listener can have disposed or updated the run.
+            if (IsInvalid && !IsDisposed)
             {
                 OnInvalidated(invalidation);
             }

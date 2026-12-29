@@ -90,6 +90,7 @@ public sealed class ChangeLog : ChangeListener
 ```
 
 - `OnWritten` comes first, then `OnWoken` for each run that was valid. `writer` is `null` outside of runs, for example in an event handler.
+- `run.Invalidate()` is no write. It is told with `OnWoken` only, and `reason.Source` is empty.
 - A run that waits already is not woken again, so a second write before the next `Update()` has no `OnWoken` for it.
 - Computed values between the write and the run are not told. `GetReads` shows them.
 - A write of an equal value is none. A write to a `[Bindable]` property is told once a run has read the property or it has followed a source.

@@ -503,6 +503,38 @@ public sealed class InspectionTests
     }
 
     [TestMethod]
+    public void Listener_ThatUpdatesTheRun_LeavesItValid()
+    {
+        var state = new State<int>(1);
+        var run = new TestRun(() => _ = state.Value);
+        run.Update();
+        var log = new LogListener { WhenWoken = static run => run.Update() };
+        log.Start();
+        state.Value = 2;
+        log.Stop();
+        Assert.IsFalse(run.IsInvalid);
+        Assert.IsEmpty(run.Invalidations);
+    }
+
+    [TestMethod]
+    public void Override_IsTheSameValue_ForEachQuestion()
+    {
+        var slider = new Slider();
+        var changed = ReactiveInspector.Override(slider.Bind.Value, 5);
+        var source = ReactiveInspector.GetOrigin(slider.Bind.Value).Source;
+        var run = new TestRun(() => _ = slider.Value);
+        run.Update();
+        Assert.AreSequenceEqual([slider.Bind.Value, source], ReactiveInspector.GetReads(run));
+        Assert.AreSame(changed, source.Owner);
+        var log = new LogListener();
+        log.Start();
+        slider.Value = 6;
+        log.Stop();
+        Assert.AreSequenceEqual(["Override of Slider.Value by nobody", "  TestRun: Override of Slider.Value"], log.Lines);
+        Assert.AreEqual("6", changed.ToString());
+    }
+
+    [TestMethod]
     public void Listener_ThatMovesToAnotherThread_HearsItsWrites()
     {
         var (state, other) = (new State<int>(1), new State<int>(1));

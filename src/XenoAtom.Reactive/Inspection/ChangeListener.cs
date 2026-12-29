@@ -95,7 +95,9 @@ public abstract class ChangeListener
     /// Called when a valid run becomes invalid. Computed values between the write and the run are not told.
     /// </summary>
     /// <param name="run">The run.</param>
-    /// <param name="reason">The value that was written, and the run that has written it.</param>
+    /// <param name="reason">
+    /// The value that was written, and the run that has written it. The value is empty after <see cref="Run.Invalidate"/>, which is no write.
+    /// </param>
     protected abstract void OnWoken(Run run, in RunInvalidation reason);
 
     /// <summary>Tells the listener of a thread about a write, if there is one.</summary>

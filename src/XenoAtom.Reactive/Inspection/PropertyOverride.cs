@@ -7,8 +7,11 @@ namespace XenoAtom.Reactive.Inspection;
 /// <summary>
 /// Another value for a property, which knows what the property has followed before. <see cref="ReactiveInspector.Override"/> creates it.
 /// </summary>
-/// <remarks>It keeps the object of the property and the source in memory.</remarks>
-public abstract class PropertyOverride
+/// <remarks>
+/// It is the value that the property follows meanwhile, so it is also what a run has read and what a write changes. It keeps the object of
+/// the property and the source in memory.
+/// </remarks>
+public abstract class PropertyOverride : ReactiveValue
 {
     private protected PropertyOverride()
     {
@@ -46,30 +49,13 @@ internal sealed class PropertyOverride<T> : PropertyOverride
 {
     private readonly Binding<T> _property;
     private readonly Binding<T> _source;
-    private readonly State<T> _value;
+    private T _value;
 
-    public PropertyOverride(Binding<T> property, T value)
+    private PropertyOverride(Binding<T> property, Binding<T> source, T value)
     {
-        var target = property.GetProperty();
-        var source = target.GetSource(property.Owner);
         _property = property;
-        _source = source.Owner is PropertyOverride<T> previous && previous._property == property ? previous._source : source;
-        using (ReactiveContext.Current.LeaveRuns())
-        {
-            // A run does not depend on what it has created itself. But the property was there before, and so is its value for the run.
-            _value = new State<T>(value) { Name = "override", IsCorrected = target.IsCorrected };
-        }
-
-        try
-        {
-            target.Bind(property.Owner, new Binding<T>(this, target.IsCorrected ? Accessor.Corrected : Accessor.Default));
-        }
-        catch when (IsActive)
-        {
-            // A run that was told has thrown. The caller gets no override that could give the source back.
-            target.SetSource(property.Owner, source);
-            throw;
-        }
+        _source = source;
+        _value = value;
     }
 
     public override Binding Property => _property;
@@ -77,6 +63,36 @@ internal sealed class PropertyOverride<T> : PropertyOverride
     public override Binding Source => _source;
 
     public override bool IsActive => ReferenceEquals(_property.GetProperty().GetSource(_property.Owner).Owner, this);
+
+    internal override string Description => $"Override of {_property}";
+
+    private bool IsCorrected => _property.Accessor.IsCorrected;
+
+    public static PropertyOverride<T> Create(Binding<T> property, T value)
+    {
+        var target = property.GetProperty();
+        var previous = target.GetSource(property.Owner);
+        var source = previous.Owner is PropertyOverride<T> other && other._property == property ? other._source : previous;
+        PropertyOverride<T> created;
+        using (ReactiveContext.Current.LeaveRuns())
+        {
+            // A run does not depend on what it has created itself. But the property was there before, and so is its value for the run.
+            created = new PropertyOverride<T>(property, source, value);
+        }
+
+        try
+        {
+            target.Bind(property.Owner, new Binding<T>(created, created.IsCorrected ? Accessor.Corrected : Accessor.Default));
+        }
+        catch when (created.IsActive)
+        {
+            // A run that was told has thrown. The caller gets no override that could give the source back.
+            target.SetSource(property.Owner, previous);
+            throw;
+        }
+
+        return created;
+    }
 
     public override bool Restore()
     {
@@ -98,13 +114,35 @@ internal sealed class PropertyOverride<T> : PropertyOverride
         return true;
     }
 
+    public override string? ToString() => GetValue()?.ToString();
+
+    internal override BindingAccessor GetAccessor() => IsCorrected ? Accessor.Corrected : Accessor.Default;
+
+    private T GetValue()
+    {
+        TrackRead(ReactiveContext.Current);
+        return _value;
+    }
+
+    private void SetValue(T value)
+    {
+        var context = ReactiveContext.Current;
+        VerifyAccess(context);
+        if (!EqualityComparer<T>.Default.Equals(_value, value))
+        {
+            VerifyWrite(context, IsCorrected);
+            _value = value;
+            NotifyChanged(context);
+        }
+    }
+
     private sealed class Accessor(bool isCorrected) : BindingAccessor<T>("Value", isReadOnly: false, isCorrected)
     {
         public static readonly Accessor Default = new(isCorrected: false);
         public static readonly Accessor Corrected = new(isCorrected: true);
 
-        public override T GetValue(object owner) => ((PropertyOverride<T>)owner)._value.Value;
+        public override T GetValue(object owner) => ((PropertyOverride<T>)owner).GetValue();
 
-        public override void SetValue(object owner, T value) => ((PropertyOverride<T>)owner)._value.Value = value;
+        public override void SetValue(object owner, T value) => ((PropertyOverride<T>)owner).SetValue(value);
     }
 }

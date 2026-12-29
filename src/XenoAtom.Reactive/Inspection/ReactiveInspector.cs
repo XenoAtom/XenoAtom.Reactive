@@ -89,5 +89,5 @@ public static class ReactiveInspector
     /// <exception cref="InvalidOperationException">
     /// The property cannot be bound, see <see cref="Binding{T}.BindTo"/>, or its object belongs to another thread.
     /// </exception>
-    public static PropertyOverride Override<T>(Binding<T> property, T value) => new PropertyOverride<T>(property, value);
+    public static PropertyOverride Override<T>(Binding<T> property, T value) => PropertyOverride<T>.Create(property, value);
 }
