@@ -275,6 +275,8 @@ public sealed class ComputedTests
             Assert.AreEqual(6, twice.Value);
             Assert.AreEqual(6, twice.Value);
         });
+        TestLoop.OnOtherThread(() => state.Value = 5);
+        Assert.AreEqual(10, twice.Value);
         TestLoop.OnOtherThread(() => state.Value = 4);
         TestLoop.Run(_ => Assert.AreEqual(8, twice.Value));
     }

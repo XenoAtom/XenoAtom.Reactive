@@ -190,6 +190,9 @@ public sealed class Dispatcher
         context.Dispatcher = null;
         context.CurrentDispatcher = null;
 
+        // From here on other threads can change the values, so nobody can rely on what was compared before.
+        context.Changes++;
+
         // An app that has set another one meanwhile keeps it.
         if (ReferenceEquals(SynchronizationContext.Current, _synchronizationContext))
         {
