@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace XenoAtom.Reactive;
 
 /// <summary>
-/// The value of an <see cref="AsyncState{T}"/>: it is loading, there, or an exception.
+/// The value of an <see cref="AsyncState{T}"/>: not there yet, there, or an exception.
 /// </summary>
 /// <typeparam name="T">The type of the value.</typeparam>
 /// <remarks>
@@ -22,7 +22,7 @@ namespace XenoAtom.Reactive;
 public union AsyncValue<T>(Loading, T, Exception) : IEquatable<AsyncValue<T>>
 {
     /// <summary>
-    /// Gets a value indicating whether the value is not there yet.
+    /// Gets a value indicating whether the value is not there yet. <see cref="AsyncState{T}.IsLoading"/> tells whether a load is running.
     /// </summary>
     public bool IsLoading => Value is Loading;
 

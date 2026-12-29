@@ -129,10 +129,7 @@ public sealed class LiveState<T> : ReactiveValue
         VerifyWrite(context, isCorrected: false);
     }
 
-    /// <summary>Gets the value without looking for a later one.</summary>
-    internal T PeekNow() => _value;
-
-    /// <summary>Writes the value on the thread of the reads: the next read gets it.</summary>
+    /// <summary>Writes the value on the thread of the reads: the next read gets it. It replaces a value that waits to be read.</summary>
     internal void SetNow(T value)
     {
         lock (_lock)
@@ -141,7 +138,10 @@ public sealed class LiveState<T> : ReactiveValue
             _hasNext = false;
         }
 
-        Change(ReactiveContext.Current, value);
+        if (!EqualityComparer<T>.Default.Equals(_value, value))
+        {
+            Change(ReactiveContext.Current, value);
+        }
     }
 
     /// <summary>Under the lock: gets the dispatcher that has to be told about the next value, or <see langword="null"/>.</summary>

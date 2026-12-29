@@ -110,7 +110,8 @@ var text = log.Value switch
 
 - The load starts with the first read. What has read the value runs again when the result is there.
 - An exception of the loader is a value too.
-- `Reload()` loads again. The value is `Loading` meanwhile, and a load that is running is canceled.
+- `Reload()` loads again, and cancels a load that is running. The value stays until the next result is there, so a list does not vanish while it is refreshed.
+- `IsLoading` tells whether a load is running, the first one or a later one. Only what has read it runs again when a load starts.
 - `Dispose()` cancels a load that is running.
 - The loader runs outside of the run that reads the value. The run does not depend on what the loader reads, so call `Reload()` when that changes.
 

@@ -52,12 +52,7 @@ public sealed class AsyncStateTests
     public void Reload_LeavesTheTokenOfTheLastLoadUsable()
     {
         // Reload cancels the last load. When this one ended at the same time on another thread and disposed its source, Reload would throw.
-        var loads = new List<(TaskCompletionSource<string> Source, CancellationToken Token)>();
-        var log = new AsyncState<string>(token =>
-        {
-            loads.Add((new TaskCompletionSource<string>(), token));
-            return loads[^1].Source.Task;
-        });
+        var log = Create(out var loads);
         _ = log.Value;
         log.Reload();
         loads[0].Source.SetResult("old");
@@ -91,12 +86,7 @@ public sealed class AsyncStateTests
     [TestMethod]
     public void Reload_CancelsTheLastLoad_AndIgnoresItsResult() => TestLoop.Run(static loop =>
     {
-        var loads = new List<(TaskCompletionSource<string> Source, CancellationToken Token)>();
-        var log = new AsyncState<string>(token =>
-        {
-            loads.Add((new TaskCompletionSource<string>(), token));
-            return loads[^1].Source.Task;
-        });
+        var log = Create(out var loads);
         var run = new TestRun(() => _ = log.Value);
         run.Update();
         log.Reload();
@@ -107,18 +97,150 @@ public sealed class AsyncStateTests
         loop.TurnUntil(() => run.IsInvalid);
         loop.Turn();
         Assert.AreEqual("second", Describe(log.Value));
+        Assert.IsFalse(log.IsLoading);
+    });
 
-        // It is loading again.
-        run.Update();
+    [TestMethod]
+    public void Reload_KeepsTheValue_UntilTheNextOneIsThere() => TestLoop.Run(static loop =>
+    {
+        var log = Create(out var loads);
+        var values = new List<string>();
+        var value = new TestRun(() => values.Add(Describe(log.Value)));
+        var states = new List<bool>();
+        var isLoading = new TestRun(() => states.Add(log.IsLoading));
+        Update();
+        End(0, static source => source.SetResult("first"));
+
+        // Only what shows that it loads runs again when a load starts.
         log.Reload();
-        Assert.IsTrue(run.IsInvalid);
-        Assert.IsTrue(log.Value.IsLoading);
-        log.Dispose();
-        Assert.IsTrue(loads[2].Token.IsCancellationRequested);
-        TestLoop.OnOtherThread(() => loads[2].Source.SetResult("third"));
+        Assert.IsFalse(value.IsInvalid);
+        Assert.IsTrue(isLoading.IsInvalid);
+        Update();
+        End(1, static source => source.SetException(new FormatException("a")));
+
+        // An exception stays too, also when a load replaces another one.
+        log.Reload();
+        Update();
+        log.Reload();
+        Assert.IsFalse(value.IsInvalid);
+        Assert.IsFalse(isLoading.IsInvalid);
+        End(3, static source => source.SetResult("last"));
+
+        Assert.AreEqual("loading, first, error a, last", string.Join(", ", values));
+        CollectionAssert.AreEqual(new[] { true, false, true, false, true, false }, states);
+
+        void Update()
+        {
+            value.Update();
+            isLoading.Update();
+        }
+
+        void End(int load, Action<TaskCompletionSource<string>> end)
+        {
+            TestLoop.OnOtherThread(() => end(loads[load].Source));
+            loop.Turn();
+            Assert.IsTrue(value.IsInvalid);
+            Assert.IsTrue(isLoading.IsInvalid);
+            Update();
+        }
+    });
+
+    [TestMethod]
+    public void Reload_WithAnEqualResult_WakesOnlyWhatShowsTheLoad() => TestLoop.Run(static loop =>
+    {
+        var log = Create(out var loads);
+        _ = log.Value;
+        TestLoop.OnOtherThread(() => loads[0].Source.SetResult("same"));
         loop.Turn();
-        Assert.IsTrue(log.Value.IsLoading);
+        var value = new TestRun(() => _ = log.Value);
+        value.Update();
+        log.Reload();
+        TestLoop.OnOtherThread(() => loads[1].Source.SetResult("same"));
+        loop.Turn();
+        Assert.IsFalse(value.IsInvalid);
+        Assert.IsFalse(log.IsLoading);
+
+        // The same when the result is there at once.
+        var text = new AsyncState<string>(static _ => Task.FromResult("same"));
+        var run = new TestRun(() => _ = $"{text.Value} {text.IsLoading}");
+        run.Update();
+        text.Reload();
+        Assert.IsFalse(run.IsInvalid);
+    });
+
+    [TestMethod]
+    public void Reload_BeforeTheLastResultIsShown_IsLoading()
+    {
+        // Without a loop, a result waits for the next read.
+        var log = Create(out var loads);
+        Assert.IsTrue(log.IsLoading);
+        loads[0].Source.SetResult("first");
+        log.Reload();
+        Assert.IsTrue(log.IsLoading);
+        Assert.AreEqual("first", Describe(log.Value));
+
+        // With a loop, it waits for the next turn.
+        TestLoop.Run(static loop =>
+        {
+            var log = Create(out var loads);
+            var run = new TestRun(() => _ = $"{log.Value} {log.IsLoading}");
+            run.Update();
+            TestLoop.OnOtherThread(() => loads[0].Source.SetResult("first"));
+            log.Reload();
+            loop.Turn();
+            Assert.IsTrue(log.IsLoading);
+            Assert.AreEqual("first", Describe(log.Value));
+            run.Update();
+            TestLoop.OnOtherThread(() => loads[1].Source.SetResult("second"));
+            loop.Turn();
+            Assert.IsTrue(run.IsInvalid);
+            Assert.IsFalse(log.IsLoading);
+            Assert.AreEqual("second", Describe(log.Value));
+        });
+    }
+
+    [TestMethod]
+    public void IsLoading_StartsTheLoad()
+    {
+        var log = Create(out var loads);
+        Assert.IsEmpty(loads);
+        Assert.IsTrue(log.IsLoading);
+        Assert.HasCount(1, loads);
+        _ = log.Value;
+        Assert.HasCount(1, loads);
+
+        // A result that is there at once.
+        Assert.IsFalse(new AsyncState<int>(static _ => Task.FromResult(1)).IsLoading);
+        Assert.IsFalse(new AsyncState<int>(static _ => throw new FormatException()).IsLoading);
+    }
+
+    [TestMethod]
+    public void Dispose_EndsTheLoad_AndKeepsTheValue() => TestLoop.Run(static loop =>
+    {
+        var log = Create(out var loads);
+        var isLoading = new TestRun(() => _ = log.IsLoading);
+        isLoading.Update();
+        TestLoop.OnOtherThread(() => loads[0].Source.SetResult("first"));
+        loop.Turn();
+        log.Reload();
+        isLoading.Update();
+        Assert.IsTrue(log.IsLoading);
+        log.Dispose();
+        Assert.IsTrue(loads[1].Token.IsCancellationRequested);
+        loop.Turn();
+        Assert.IsTrue(isLoading.IsInvalid);
+        Assert.IsFalse(log.IsLoading);
+        TestLoop.OnOtherThread(() => loads[1].Source.SetResult("second"));
+        loop.Turn();
+        Assert.AreEqual("first", Describe(log.Value));
         Assert.ThrowsExactly<ObjectDisposedException>(log.Reload);
+
+        // Nothing loads after it, so nothing is loading.
+        var unused = Create(out var none);
+        unused.Dispose();
+        Assert.IsFalse(unused.IsLoading);
+        Assert.AreEqual("loading", Describe(unused.Value));
+        Assert.IsEmpty(none);
     });
 
     [TestMethod]
@@ -131,6 +253,7 @@ public sealed class AsyncStateTests
             return Task.FromResult(1);
         });
         Assert.IsTrue(value.Value.IsLoading);
+        Assert.IsFalse(value.IsLoading);
 
         var count = 0;
         AsyncState<int>? again = null;
@@ -146,6 +269,7 @@ public sealed class AsyncStateTests
         });
         Assert.IsTrue(again.Value.TryGetValue(out var result));
         Assert.AreEqual(2, result);
+        Assert.IsFalse(again.IsLoading);
     }
 
     [TestMethod]
@@ -155,6 +279,11 @@ public sealed class AsyncStateTests
         Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() =>
         {
             _ = value.Value;
+            value.Reload();
+        }).Update());
+        Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() =>
+        {
+            _ = value.IsLoading;
             value.Reload();
         }).Update());
         Assert.ThrowsExactly<InvalidOperationException>(() => new Computed<int>(() =>
@@ -189,6 +318,17 @@ public sealed class AsyncStateTests
         Assert.IsNull(exception.Error);
         Assert.IsTrue(exception.TryGetValue(out _));
         Assert.AreEqual("Loading", Loading.Instance.ToString());
+    }
+
+    /// <summary>Creates a value whose loads the test ends itself.</summary>
+    private static AsyncState<string> Create(out List<(TaskCompletionSource<string> Source, CancellationToken Token)> loads)
+    {
+        var list = loads = [];
+        return new AsyncState<string>(token =>
+        {
+            list.Add((new TaskCompletionSource<string>(), token));
+            return list[^1].Source.Task;
+        });
     }
 
     private static string Describe(AsyncValue<string> value) => value switch

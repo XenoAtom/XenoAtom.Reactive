@@ -9,18 +9,19 @@ namespace XenoAtom.Reactive;
 /// var log = new AsyncState&lt;string&gt;(cancel => client.ReadLogAsync(cancel));
 /// </code>
 /// <para>
-/// The load starts with the first read of <see cref="Value"/>, which is <see cref="Loading"/> until the result is there. Then what has
-/// read it runs again. An exception of the loader is a value too.
+/// The load starts with the first read of <see cref="Value"/>, which is <see cref="Loading"/> until the first result is there. Then what
+/// has read it runs again. An exception of the loader is a value too.
 /// </para>
 /// <para>
 /// The loader runs outside of the run that reads the value, so the run does not depend on what the loader reads. Call
-/// <see cref="Reload"/> to load again.
+/// <see cref="Reload"/> to load again: the value stays until the next result is there, and <see cref="IsLoading"/> tells about the load.
 /// </para>
 /// </remarks>
 public sealed class AsyncState<T> : IDisposable
 {
     private readonly Func<CancellationToken, Task<T>> _load;
     private readonly LiveState<AsyncValue<T>> _value = new(Loading.Instance);
+    private readonly LiveState<bool> _isLoading = new(true);
     private readonly Lock _lock = new();
     private CancellationTokenSource? _current;
     private bool _isStarted;
@@ -38,7 +39,8 @@ public sealed class AsyncState<T> : IDisposable
     }
 
     /// <summary>
-    /// Gets the value: <see cref="Loading"/>, the result, or the exception of the loader. The first read starts the load.
+    /// Gets the value: <see cref="Loading"/> before the first result, then the last result or the last exception of the loader. The first
+    /// read starts the load.
     /// </summary>
     /// <exception cref="InvalidOperationException">The value belongs to another thread.</exception>
     public AsyncValue<T> Value
@@ -47,6 +49,22 @@ public sealed class AsyncState<T> : IDisposable
         {
             Start();
             return _value.Value;
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether a load is running, the first one or one of <see cref="Reload"/>. The first read starts the load.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="AsyncValue{T}.IsLoading"/> of the value is only <see langword="true"/> before the first result.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The value belongs to another thread.</exception>
+    public bool IsLoading
+    {
+        get
+        {
+            Start();
+            return _isLoading.Value;
         }
     }
 
@@ -62,22 +80,25 @@ public sealed class AsyncState<T> : IDisposable
     }
 
     /// <summary>
-    /// Loads the value again. The value is <see cref="Loading"/> until the result is there, and a load that is running is canceled.
+    /// Loads the value again, and cancels a load that is running. The value stays as it is until the result is there, and
+    /// <see cref="IsLoading"/> is <see langword="true"/> meanwhile.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The object is disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The value belongs to another thread, or the current run cannot write it: it only reads, or has read the value before.
+    /// The value belongs to another thread, or the current run cannot write it: it only reads, or has read the value or
+    /// <see cref="IsLoading"/> before.
     /// </exception>
     public void Reload()
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         _value.VerifySetNow();
+        _isLoading.VerifySetNow();
         _isStarted = true;
         Load();
     }
 
     /// <summary>
-    /// Cancels a load that is running. The value stays as it is.
+    /// Cancels a load that is running. The value stays as it is, and <see cref="IsLoading"/> becomes <see langword="false"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">The value belongs to another thread.</exception>
     public void Dispose()
@@ -85,6 +106,9 @@ public sealed class AsyncState<T> : IDisposable
         _value.VerifyAccess();
         _isDisposed = true;
         SetCurrent(null)?.Cancel();
+
+        // Not SetNow: a run can dispose what it has read.
+        _isLoading.Set(false);
     }
 
     /// <summary>
@@ -129,14 +153,11 @@ public sealed class AsyncState<T> : IDisposable
         {
             SetCurrent(null);
             _value.SetNow(GetResult(task));
+            _isLoading.SetNow(false);
         }
         else
         {
-            if (!_value.PeekNow().IsLoading)
-            {
-                _value.SetNow(Loading.Instance);
-            }
-
+            _isLoading.SetNow(true);
             _ = CompleteAsync(task, cancellation);
         }
     }
@@ -156,6 +177,7 @@ public sealed class AsyncState<T> : IDisposable
 
             _current = null;
             _value.Set(result);
+            _isLoading.Set(false);
         }
 
         cancellation.Dispose();
