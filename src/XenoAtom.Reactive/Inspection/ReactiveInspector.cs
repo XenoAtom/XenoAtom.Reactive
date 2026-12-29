@@ -55,26 +55,28 @@ public static class ReactiveInspector
             throw new ArgumentException("The binding is empty.", nameof(property));
         }
 
-        var source = property.Accessor.GetBoundSource(property.Owner);
-        if (source.Owner is PropertyOverride)
-        {
-            return new ValueOrigin(ValueOriginKind.Override, source, Function: null);
-        }
+        var source = GetSource(property);
 
         // The last step says whether the value can be written: a write goes there.
         var last = property;
-        for (var next = source; !next.IsEmpty; next = next.Accessor.GetBoundSource(next.Owner))
+        for (var next = source; !next.IsEmpty; next = GetSource(next))
         {
             last = next;
         }
 
-        if (last.Owner is ReactiveValue { Computation: not null } function)
+        return last.Owner switch
         {
-            return new ValueOrigin(ValueOriginKind.Function, source, function);
-        }
+            ReactiveValue { Computation: not null } function => new ValueOrigin(ValueOriginKind.Function, source, function),
+            PropertyOverride => new ValueOrigin(ValueOriginKind.Override, source, Function: null),
+            _ when source.IsEmpty => new ValueOrigin(ValueOriginKind.Own, source, Function: null),
+            _ => new ValueOrigin(last.Accessor.IsReadOnly ? ValueOriginKind.ReadOnly : ValueOriginKind.Writable, source, Function: null),
+        };
 
-        var kind = source.IsEmpty ? ValueOriginKind.Own : last.Accessor.IsReadOnly ? ValueOriginKind.ReadOnly : ValueOriginKind.Writable;
-        return new ValueOrigin(kind, source, Function: null);
+        static Binding GetSource(Binding property)
+        {
+            (property.Owner as DispatcherObject)?.VerifyAccess();
+            return property.Accessor.GetBoundSource(property.Owner);
+        }
     }
 
     /// <summary>

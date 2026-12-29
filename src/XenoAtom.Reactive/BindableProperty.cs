@@ -149,15 +149,19 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
             throw;
         }
 
-        storage.NotifyChanged(owner, Id);
+        // An equal value was not told, but the property has another source.
+        if (storage.GetVersion(owner, Id) == version)
+        {
+            storage.NotifyChanged(owner, Id);
+        }
     }
 
-    /// <summary>Ends the following of a source. The property has the value again that it had before.</summary>
-    internal void RemoveSource(object owner)
+    /// <summary>Sets the source without any check for a loop. With an empty one the property has the value of its own that it had before.</summary>
+    internal void SetSource(object owner, Binding<T> source)
     {
         ref var storage = ref _storage(owner);
         storage.VerifyAccess(owner);
-        storage.SetBoundSource(owner, this, Id, default);
+        storage.SetBoundSource(owner, this, Id, source);
         storage.NotifyChanged(owner, Id);
     }
 

@@ -15,8 +15,9 @@ namespace XenoAtom.Reactive.Inspection;
 /// it has followed a source: before, nobody can be woken.
 /// </para>
 /// <para>
-/// The methods are called in the middle of a write. They must not throw. What they read is no dependency of the run that writes, and
-/// what they write themselves is not told.
+/// The methods are called in the middle of a write. They must not throw, and must not write any value: neither such a write nor the runs
+/// that it wakes are told for sure. What they read is no dependency of the run that writes. A <see cref="Computed{T}"/> can still have
+/// the value from before the write.
 /// </para>
 /// </remarks>
 public abstract class ChangeListener
@@ -25,7 +26,6 @@ public abstract class ChangeListener
     private static int s_count;
 
     private ReactiveContext? _context;
-    private bool _isBusy;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ChangeListener"/> class.
@@ -101,19 +101,19 @@ public abstract class ChangeListener
     /// <summary>Tells the listener of a thread about a write, if there is one.</summary>
     internal static void Written(ReactiveContext context, DispatcherObject source, int id)
     {
-        if (context.Listener is { _isBusy: false } listener)
+        if (context is { Listener: { } listener, IsTelling: false })
         {
             var (value, writer) = (Diagnostics.GetBinding(source, id), context.Running);
             using (context.LeaveRuns())
             {
-                listener._isBusy = true;
+                context.IsTelling = true;
                 try
                 {
                     listener.OnWritten(value, writer);
                 }
                 finally
                 {
-                    listener._isBusy = false;
+                    context.IsTelling = false;
                 }
             }
         }
@@ -123,18 +123,18 @@ public abstract class ChangeListener
     internal static void Woken(Run run, in RunInvalidation reason)
     {
         var context = ReactiveContext.Current;
-        if (context.Listener is { _isBusy: false } listener)
+        if (context is { Listener: { } listener, IsTelling: false })
         {
             using (context.LeaveRuns())
             {
-                listener._isBusy = true;
+                context.IsTelling = true;
                 try
                 {
                     listener.OnWoken(run, reason);
                 }
                 finally
                 {
-                    listener._isBusy = false;
+                    context.IsTelling = false;
                 }
             }
         }

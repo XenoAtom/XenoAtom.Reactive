@@ -76,6 +76,16 @@ public sealed class InspectionTests
         flag.Value = false;
         run.Update();
         Assert.AreSequenceEqual([3, 1], counts);
+
+        // It ends after it was disposed.
+        run = new TestRun(() =>
+        {
+            _ = first.Value;
+            run!.Dispose();
+            counts.Add(ReactiveInspector.GetReads(run).Length);
+        });
+        run.Update();
+        Assert.AreEqual(0, counts[^1]);
     }
 
     [TestMethod]
@@ -110,6 +120,10 @@ public sealed class InspectionTests
             Assert.ThrowsExactly<InvalidOperationException>(() => ReactiveInspector.GetReads(run));
             Assert.ThrowsExactly<InvalidOperationException>(() => ReactiveInspector.GetReads(twice));
             Assert.ThrowsExactly<InvalidOperationException>(() => ReactiveInspector.GetOrigin(service.Bind.Limit));
+            Assert.ThrowsExactly<InvalidOperationException>(() => ReactiveInspector.GetOrigin((Binding<double>)twice));
+            var slider = new Slider();
+            slider.Bind.Value.BindTo(twice);
+            Assert.ThrowsExactly<InvalidOperationException>(() => ReactiveInspector.GetOrigin(slider.Bind.Value));
             Assert.ThrowsExactly<InvalidOperationException>(() => ReactiveInspector.Override(service.Bind.Limit, 1));
         });
     });
@@ -151,12 +165,27 @@ public sealed class InspectionTests
         service.Bind.Limit.BindTo(sum);
         slider.Bind.Value.BindTo(service.Bind.Limit);
         _ = slider.Value;
-        var lines = new List<string>();
+        var (lines, seen) = (new List<string>(), new HashSet<Binding>());
         Explain(slider.Bind.Value);
         Assert.AreSequenceEqual(["Slider.Value", "  Service.Limit", "    Computed<Double> \"sum\"", "      State<Double> \"state\"", "      Service.Memory"], lines);
 
+        // The function has read the state before this one has followed the function.
+        var (loop, state2) = (new Slider(), new State<double>(1) { Name = "other" });
+        var function = new Computed<double>(() => loop.Value + state2.Value) { Name = "function" };
+        _ = function.Value;
+        loop.Bind.Value.BindTo(function);
+        lines.Clear();
+        seen.Clear();
+        Explain(loop.Bind.Value);
+        Assert.AreSequenceEqual(["Slider.Value", "  Computed<Double> \"function\"", "    State<Double> \"other\""], lines);
+
         void Explain(Binding value, int depth = 0)
         {
+            if (!seen.Add(value))
+            {
+                return;
+            }
+
             lines.Add($"{new string(' ', depth * 2)}{value}");
             var origin = ReactiveInspector.GetOrigin(value);
             Binding[] next = !origin.Source.IsEmpty ? [origin.Source]
@@ -188,6 +217,9 @@ public sealed class InspectionTests
         var origin = ReactiveInspector.GetOrigin(slider.Bind.Value);
         Assert.AreEqual(ValueOriginKind.Override, origin.Kind);
         Assert.AreSame(changed, origin.Source.Owner);
+        var follower = new Slider();
+        follower.Bind.Value.BindTo(slider.Bind.Value);
+        Assert.AreEqual(new ValueOrigin(ValueOriginKind.Override, slider.Bind.Value, Function: null), ReactiveInspector.GetOrigin(follower.Bind.Value));
 
         // It can be written now, and does not follow the function.
         slider.Value = 60;
@@ -269,6 +301,62 @@ public sealed class InspectionTests
         Assert.AreEqual(2, slider.Value);
         Assert.IsTrue(second.Restore());
         Assert.AreEqual(6, slider.Value);
+    }
+
+    [TestMethod]
+    public void Override_InARun_IsReadLikeAnyValue()
+    {
+        var (slider, seen) = (new Slider(), 0.0);
+        PropertyOverride? changed = null;
+        var run = new TestRun(() =>
+        {
+            changed ??= ReactiveInspector.Override(slider.Bind.Value, 5);
+            seen = slider.Value;
+        });
+        run.Update();
+        slider.Value = 10;
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual(10, seen);
+    }
+
+    [TestMethod]
+    public void Override_ThatFails_ChangesNothing()
+    {
+        var (slider, isBad) = (new Slider { Value = 1 }, false);
+        var run = new TestRun(() => _ = slider.Value) { WhenInvalidated = () => throw (isBad ? new FormatException() : new InvalidCastException()) };
+        var first = default(PropertyOverride);
+        Assert.ThrowsExactly<InvalidCastException>(() =>
+        {
+            run.Update();
+            ReactiveInspector.Override(slider.Bind.Value, 2);
+        });
+        Assert.AreEqual((1.0, false), (slider.Value, slider.Bind.Value.IsBound));
+
+        run.Dispose();
+        first = ReactiveInspector.Override(slider.Bind.Value, 2);
+        isBad = true;
+        var second = new TestRun(() => _ = slider.Value) { WhenInvalidated = static () => throw new FormatException() };
+        second.Update();
+        Assert.ThrowsExactly<FormatException>(() => ReactiveInspector.Override(slider.Bind.Value, 3));
+        Assert.IsTrue(first.IsActive);
+        Assert.AreEqual(2, slider.Value);
+        Assert.IsTrue(second.Update());
+        second.Dispose();
+        Assert.IsTrue(first.Restore());
+        Assert.AreEqual(1, slider.Value);
+    }
+
+    [TestMethod]
+    public void Override_OfAPropertyThatFollowsAnOverride_GivesItBack()
+    {
+        // A tool gets the source of an override from its origin.
+        var (first, second) = (new Slider(), new Slider { Value = 2 });
+        ReactiveInspector.Override(first.Bind.Value, 8);
+        var source = ReactiveInspector.GetOrigin(first.Bind.Value).Source;
+        second.Bind.Value.BindTo(new Binding<double>(source.Owner, (BindingAccessor<double>)source.Accessor));
+        var changed = ReactiveInspector.Override(second.Bind.Value, 4);
+        Assert.IsTrue(changed.Restore());
+        Assert.AreEqual(8, second.Value);
     }
 
     [TestMethod]
@@ -377,6 +465,85 @@ public sealed class InspectionTests
     }
 
     [TestMethod]
+    public void Listener_ThatReadsAComputedValue_LeavesNoOldOne() => TestLoop.Run(static loop =>
+    {
+        // No run reads the second one, so it compares its inputs only after a change.
+        var state = new State<int>(1);
+        var twice = new Computed<int>(() => state.Value * 2);
+        var next = new Computed<int>(() => twice.Value + 1);
+        var run = new TestRun(() => _ = twice.Value);
+        run.Update();
+        var log = new LogListener { Hook = () => _ = next.Value };
+        log.Start();
+        try
+        {
+            state.Value = 2;
+        }
+        finally
+        {
+            log.Stop();
+        }
+
+        Assert.AreEqual(5, next.Value);
+        run.Update();
+        Assert.AreEqual((4, 5), (twice.Value, next.Value));
+    });
+
+    [TestMethod]
+    public void Listener_ThatDisposesTheRun_EndsItsNotifications()
+    {
+        var state = new State<int>(1);
+        var run = new TestRun(() => _ = state.Value);
+        run.Update();
+        var log = new LogListener { WhenWoken = static run => run.Dispose() };
+        log.Start();
+        state.Value = 2;
+        log.Stop();
+        Assert.IsEmpty(run.Invalidations);
+    }
+
+    [TestMethod]
+    public void Listener_ThatMovesToAnotherThread_HearsItsWrites()
+    {
+        var (state, other) = (new State<int>(1), new State<int>(1));
+        var log = new LogListener();
+        log.Hook = () =>
+        {
+            log.Hook = null;
+            log.Stop();
+            TestLoop.OnOtherThread(() =>
+            {
+                log.Start();
+                other.Value = 2;
+                log.Stop();
+            });
+        };
+        log.Start();
+        state.Value = 2;
+        Assert.HasCount(2, log.Lines);
+    }
+
+    [TestMethod]
+    public void Listener_HearsOneWrite_WhenAPropertyGetsAValueOfItsOwn()
+    {
+        var slider = new Slider { Value = 2 };
+        var log = new LogListener();
+        foreach (var end in new Action[] { () => slider.Bind.Value.Unbind(), () => slider.Bind.Value.BindTo(7), () => slider.Bind.Value.BindTo(7) })
+        {
+            slider.Bind.Value.BindTo(new State<double>(3));
+            var run = new TestRun(() => _ = slider.Value);
+            run.Update();
+            log.Start();
+            end();
+            log.Stop();
+            Assert.IsTrue(run.IsInvalid);
+        }
+
+        Assert.AreSequenceEqual(["Slider.Value by nobody", "  TestRun: Slider.Value"], log.Lines.Take(2));
+        Assert.HasCount(3, log.Lines.Where(static line => line == "Slider.Value by nobody"));
+    }
+
+    [TestMethod]
     public void Listener_IsOneForEachThread()
     {
         var (first, second) = (new LogListener(), new LogListener());
@@ -415,6 +582,8 @@ public sealed class InspectionTests
 
         public Action? Hook { get; set; }
 
+        public Action<Run>? WhenWoken { get; init; }
+
         protected override void OnWritten(Binding value, Run? writer)
         {
             Lines.Add($"{value} by {writer?.ToString() ?? "nobody"}");
@@ -424,6 +593,7 @@ public sealed class InspectionTests
         protected override void OnWoken(Run run, in RunInvalidation reason)
         {
             Lines.Add($"  {run}: {reason}");
+            WhenWoken?.Invoke(run);
             Hook?.Invoke();
         }
     }

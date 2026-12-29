@@ -53,9 +53,23 @@ internal sealed class PropertyOverride<T> : PropertyOverride
         var target = property.GetProperty();
         var source = target.GetSource(property.Owner);
         _property = property;
-        _source = source.Owner is PropertyOverride<T> previous ? previous._source : source;
-        _value = new State<T>(value) { Name = "override", IsCorrected = target.IsCorrected };
-        target.Bind(property.Owner, new Binding<T>(this, target.IsCorrected ? Accessor.Corrected : Accessor.Default));
+        _source = source.Owner is PropertyOverride<T> previous && previous._property == property ? previous._source : source;
+        using (ReactiveContext.Current.LeaveRuns())
+        {
+            // A run does not depend on what it has created itself. But the property was there before, and so is its value for the run.
+            _value = new State<T>(value) { Name = "override", IsCorrected = target.IsCorrected };
+        }
+
+        try
+        {
+            target.Bind(property.Owner, new Binding<T>(this, target.IsCorrected ? Accessor.Corrected : Accessor.Default));
+        }
+        catch when (IsActive)
+        {
+            // A run that was told has thrown. The caller gets no override that could give the source back.
+            target.SetSource(property.Owner, source);
+            throw;
+        }
     }
 
     public override Binding Property => _property;
@@ -74,7 +88,7 @@ internal sealed class PropertyOverride<T> : PropertyOverride
         var target = _property.GetProperty();
         if (_source.IsEmpty)
         {
-            target.RemoveSource(_property.Owner);
+            target.SetSource(_property.Owner, default);
         }
         else
         {

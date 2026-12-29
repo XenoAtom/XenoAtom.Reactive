@@ -51,7 +51,15 @@ internal struct SourceEntry
         finally
         {
             // Also when the listener throws: a run must not miss a change.
-            Get(source, id).MarkReaders(source, id, context.Running);
+            try
+            {
+                Get(source, id).MarkReaders(source, id, context.Running);
+            }
+            finally
+            {
+                // The listener can have read a computed value before its inputs were marked. It has to compare them again.
+                context.Changes++;
+            }
         }
     }
 

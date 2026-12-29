@@ -32,6 +32,6 @@ public enum ValueOriginKind
     /// <summary>It follows the function of a <see cref="Computed{T}"/>. A write throws.</summary>
     Function,
 
-    /// <summary>It has the value of a <see cref="PropertyOverride"/>, which is the owner of the source.</summary>
+    /// <summary>It has the value of a <see cref="PropertyOverride"/>, which is the owner of the last source. A write changes this value.</summary>
     Override,
 }

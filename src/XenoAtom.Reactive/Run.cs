@@ -276,13 +276,16 @@ public abstract class Run : DispatcherObject, IDisposable
         finally
         {
             // Also when the listener throws: a run must not miss a change.
-            OnInvalidated(invalidation);
+            if (!IsDisposed)
+            {
+                OnInvalidated(invalidation);
+            }
         }
     }
 
     /// <summary>Gets what this run has read, each value once: until now while it runs, otherwise in the last run.</summary>
     internal Binding[] GetReads()
-        => [.. _links.Take(IsRunning ? _cursor : _count).Select(static link => Diagnostics.GetBinding(link.Source, link.Id)).Distinct()];
+        => IsDisposed ? [] : [.. _links.Take(IsRunning ? _cursor : _count).Select(static link => Diagnostics.GetBinding(link.Source, link.Id)).Distinct()];
 
     /// <summary>
     /// Gets a value indicating whether the run does not even have to look at its links. It has to when it is marked, when it is not

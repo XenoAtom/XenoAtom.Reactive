@@ -48,6 +48,9 @@ internal sealed class ReactiveContext
     /// <summary>Who is told about the writes on this thread.</summary>
     public ChangeListener? Listener;
 
+    /// <summary>Whether the listener is being told about something. It is not told about what happens meanwhile.</summary>
+    public bool IsTelling;
+
     /// <summary>Counts the runs of this thread. It tells what a run has created: everything with a number between its start and now.</summary>
     public long Clock;
 

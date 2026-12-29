@@ -36,8 +36,13 @@ ValueOrigin origin = ReactiveInspector.GetOrigin(slider.Bind.Value);
 A property can follow another one that follows a third one. `Kind` is about the end of these steps, and `origin.Source` is the next step. This method goes on through all of them, up to the values that somebody has written:
 
 ```csharp
-static void Explain(Binding value, int depth = 0)
+static void Explain(Binding value, HashSet<Binding> seen, int depth = 0)
 {
+    if (!seen.Add(value))
+    {
+        return;     // a function can have read a property that follows it now
+    }
+
     Console.WriteLine($"{new string(' ', depth * 2)}{value}");
     var origin = ReactiveInspector.GetOrigin(value);
     Binding[] next = !origin.Source.IsEmpty ? [origin.Source]
@@ -45,7 +50,7 @@ static void Explain(Binding value, int depth = 0)
         : [];
     foreach (var source in next)
     {
-        Explain(source, depth + 1);
+        Explain(source, seen, depth + 1);
     }
 }
 ```
@@ -88,5 +93,6 @@ public sealed class ChangeLog : ChangeListener
 - A run that waits already is not woken again, so a second write before the next `Update()` has no `OnWoken` for it.
 - Computed values between the write and the run are not told. `GetReads` shows them.
 - A write of an equal value is none. A write to a `[Bindable]` property is told once a run has read the property or it has followed a source.
-- The methods run in the middle of a write, so keep them short, and do not throw. What they read is no dependency, and what they write is not told.
+- The methods run in the middle of a write. Keep them short, do not throw, and do not write any value: the log would miss what such a write wakes.
+- What they read is no dependency. A `Computed<T>` can still have the value from before the write.
 - A thread has one listener. The library allocates nothing for it.
