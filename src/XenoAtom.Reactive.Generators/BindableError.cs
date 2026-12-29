@@ -79,16 +79,22 @@ internal sealed record BindableError(DiagnosticDescriptor Descriptor, string Fil
             return Error(PropertyMustBePartial, property.Name);
         }
 
-        if (property.Type.IsRefLikeType || property.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
+        if (property.Type is { IsRefLikeType: true } or ITypeParameterSymbol { AllowsRefLikeType: true }
+            || property.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
         {
             return Error(TypeCannotBeBound, property.Name, property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
         }
 
-        foreach (var name in (string[])[Names.Bind, Names.Bindings, Names.Storage, Names.BindableProperties, Names.Owner])
+        if (Names.IsReserved(type.Name))
         {
-            if (type.Name == name || !type.GetMembers(name).IsEmpty)
+            return Error(NameIsReserved, type.Name, type.Name);
+        }
+
+        foreach (var member in type.GetMembers())
+        {
+            if (Names.IsReserved(member.Name))
             {
-                return Error(NameIsReserved, type.Name, name);
+                return Error(NameIsReserved, type.Name, member.Name);
             }
         }
 

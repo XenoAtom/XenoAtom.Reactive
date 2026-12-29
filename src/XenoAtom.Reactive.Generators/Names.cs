@@ -17,10 +17,17 @@ internal static class Names
     public const string Bind = "Bind";
     public const string Bindings = "Bindings";
 
-    /// <summary>The private ones. The owner is a field of the bindings, next to the properties.</summary>
+    /// <summary>
+    /// The private ones. A class with many properties has several storages, with a number behind the name. The owner is a field of the
+    /// bindings, next to the properties.
+    /// </summary>
     public const string Storage = "__bindables";
     public const string BindableProperties = "__BindableProperties";
     public const string Owner = "__owner";
+
+    /// <summary>Gets a value indicating whether a class with bindable properties cannot use a name for its own members.</summary>
+    public static bool IsReserved(string name)
+        => name is Bind or Bindings or BindableProperties or Owner || name.StartsWith(Storage, StringComparison.Ordinal);
 
     public static AttributeData? GetBindableAttribute(ISymbol symbol)
     {

@@ -78,8 +78,8 @@ Two objects are never mixed up, also when their class overrides `Equals`.
 | :--- | :--- | :--- |
 | `XAR001` | Error | The type of a bindable property must be partial |
 | `XAR002` | Error | A bindable property must be partial, with a getter and a setter |
-| `XAR003` | Error | The names `Bind`, `Bindings`, `__bindables`, `__BindableProperties` and `__owner` are reserved for the generator |
-| `XAR004` | Error | The type of the property cannot be the type argument of a binding, such as `Span<T>` |
+| `XAR003` | Error | The names `Bind`, `Bindings`, `__BindableProperties`, `__owner` and all that start with `__bindables` are reserved for the generator |
+| `XAR004` | Error | The type of the property cannot be the type argument of a binding, such as `Span<T>`, or a type parameter that allows it |
 | `XAR005` | Error | A bindable property must be in a class, and not in a struct |
 | `XAR101` | Warning | A computed value reads nothing that can change |
 | `XAR102` | Warning | A computed value writes |
