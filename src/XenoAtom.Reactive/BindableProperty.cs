@@ -1,0 +1,116 @@
+using System.ComponentModel;
+
+namespace XenoAtom.Reactive;
+
+/// <summary>
+/// For generated code: gets the storage of an object.
+/// </summary>
+/// <param name="owner">The object.</param>
+/// <returns>The storage.</returns>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public delegate ref BindableStorage BindableStorageGetter(object owner);
+
+/// <summary>
+/// The accessor of a <see cref="BindableAttribute"/> property. The generator creates it.
+/// </summary>
+/// <typeparam name="T">The type of the property.</typeparam>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed class BindableProperty<T> : BindingAccessor<T>
+{
+    private readonly Func<object, T> _getter;
+    private readonly Action<object, T>? _setter;
+    private readonly BindableStorageGetter _storage;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BindableProperty{T}"/> class.
+    /// </summary>
+    /// <param name="name">The name of the property.</param>
+    /// <param name="id">The number of the property in its storage.</param>
+    /// <param name="storage">Gets the storage of an object.</param>
+    /// <param name="getter">Gets the value of the property.</param>
+    /// <param name="setter">Sets the value of the property, or <see langword="null"/> when it is read-only.</param>
+    /// <param name="isCorrected">Whether a run can write the property after it has read it.</param>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is not from 0 to 63.</exception>
+    public BindableProperty(string name, int id, BindableStorageGetter storage, Func<object, T> getter, Action<object, T>? setter, bool isCorrected)
+        : base(name, isReadOnly: setter is null, isCorrected)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentNullException.ThrowIfNull(getter);
+        ArgumentOutOfRangeException.ThrowIfNegative(id);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(id, 63);
+        Id = id;
+        _storage = storage;
+        _getter = getter;
+        _setter = setter;
+    }
+
+    /// <summary>
+    /// Gets the number of the property in its storage.
+    /// </summary>
+    public int Id { get; }
+
+    internal override BindableProperty<T> Property => this;
+
+    /// <inheritdoc/>
+    public override T GetValue(object owner) => _getter(owner);
+
+    /// <inheritdoc/>
+    public override void SetValue(object owner, T value)
+    {
+        if (_setter is null)
+        {
+            throw CreateReadOnlyException(owner);
+        }
+
+        _setter(owner, value);
+    }
+
+    /// <summary>Gets a value indicating whether an object has more than its values. Tests use it.</summary>
+    internal bool HasTable(object owner) => _storage(owner).HasTable(owner);
+
+    internal bool IsBound(object owner) => _storage(owner).IsBound(owner, Id);
+
+    internal void Bind(object owner, Source<T> source)
+    {
+        if (source.IsConstant)
+        {
+            Unbind(owner);
+            SetValue(owner, source.GetValue());
+            return;
+        }
+
+        // Following the sources ends at a property with a value of its own, or comes back here.
+        var target = new Binding<T>(owner, this);
+        for (var next = source.Binding; !next.IsEmpty; next = next.Accessor.Property?.GetSource(next.Owner) ?? default)
+        {
+            if (next == target)
+            {
+                throw new InvalidOperationException($"{target} cannot follow {source.Binding}, which follows {target} itself.");
+            }
+        }
+
+        if (GetSource(owner) != source.Binding)
+        {
+            _storage(owner).SetBoundSource(owner, this, Id, source.Binding);
+        }
+    }
+
+    internal void Unbind(object owner)
+    {
+        if (!IsBound(owner))
+        {
+            return;
+        }
+
+        var value = new Binding<T>(owner, this).Peek();
+        _storage(owner).SetBoundSource(owner, this, Id, default);
+        SetValue(owner, value);
+    }
+
+    private Binding<T> GetSource(object owner)
+    {
+        var source = _storage(owner).GetBoundSource(owner, Id);
+        return source.IsEmpty ? default : new Binding<T>(source.Owner, (BindingAccessor<T>)source.Accessor);
+    }
+}

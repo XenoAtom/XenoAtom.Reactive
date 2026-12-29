@@ -1,0 +1,16 @@
+#if !NET11_0_OR_GREATER
+namespace System.Runtime.CompilerServices;
+
+// .NET 11 has these types, which the compiler needs for a union. An app sees a union by the name of the attribute, so they can be internal.
+
+/// <summary>Says that a type is a union.</summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
+internal sealed class UnionAttribute : Attribute;
+
+/// <summary>What all unions have.</summary>
+internal interface IUnion
+{
+    /// <summary>Gets the value of the case.</summary>
+    object? Value { get; }
+}
+#endif

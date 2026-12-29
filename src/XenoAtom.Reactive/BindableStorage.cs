@@ -1,0 +1,275 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Reactive;
+
+/// <summary>
+/// For generated code: the field that a class with <see cref="BindableAttribute"/> properties has for the readers of up to 64 of them.
+/// </summary>
+/// <remarks>
+/// It is the size of a reference. Each class of a hierarchy that declares bindable properties has one of its own, so that a base class of
+/// another assembly can get new properties. All values of this type are equal, so that a record compares its properties only.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public struct BindableStorage : IEquatable<BindableStorage>
+{
+    private BindableTable? _table;
+
+    /// <summary>
+    /// Creates the storage of a new object. A run that creates an object does not depend on it.
+    /// </summary>
+    /// <returns>The storage.</returns>
+    public static BindableStorage Create() => new() { _table = ReactiveContext.Current.GetTableOfNewObject() };
+
+    /// <summary>
+    /// Checks the thread and records the read of a property.
+    /// </summary>
+    /// <param name="owner">The object that has this storage.</param>
+    /// <param name="id">The number of the property in this storage.</param>
+    /// <returns><see langword="false"/> when <see cref="Read"/> has to do it, which also says which value the property has.</returns>
+    /// <exception cref="InvalidOperationException">The object belongs to another thread.</exception>
+    public readonly bool TryRead(object owner, int id)
+    {
+        var context = ReactiveContext.Current;
+        var table = _table;
+        if (table is null)
+        {
+            return context.Tracker is null;
+        }
+
+        return table.BelongsTo(context) || (context.Tracker is null && table.HasAccess(context))
+            ? TryRead(context, owner, table, id)
+            : false;
+    }
+
+    /// <summary>
+    /// Checks the thread and records the read of a property of an object that knows its dispatcher.
+    /// </summary>
+    /// <param name="owner">The object that has this storage.</param>
+    /// <param name="id">The number of the property in this storage.</param>
+    /// <returns><see langword="false"/> when <see cref="Read"/> has to do it, which also says which value the property has.</returns>
+    /// <exception cref="InvalidOperationException">The object belongs to another thread.</exception>
+    public readonly bool TryRead(DispatcherObject owner, int id)
+    {
+        var context = ReactiveContext.Current;
+        var table = _table;
+        if (!(owner.BelongsTo(context) || (context.Tracker is null && owner.HasAccess(context))))
+        {
+            return false;
+        }
+
+        return table is null ? context.Tracker is null : TryRead(context, owner, table, id);
+    }
+
+    /// <summary>
+    /// Checks the thread and records the read of a property.
+    /// </summary>
+    /// <typeparam name="T">The type of the property.</typeparam>
+    /// <param name="owner">The object that has this storage.</param>
+    /// <param name="value">The value that the object has for the property.</param>
+    /// <param name="property">The property.</param>
+    /// <returns>The value of the property, which is another one when the property follows a source.</returns>
+    /// <exception cref="InvalidOperationException">The object belongs to another thread.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public T Read<T>(object owner, T value, BindableProperty<T> property)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(property);
+        var context = ReactiveContext.Current;
+        var run = context.Tracker;
+        if (run is null && GetTable(owner) is null)
+        {
+            (owner as DispatcherObject)?.VerifyAccess(context);
+            return value;
+        }
+
+        if (run is not null && _table is { Owner: null } shared && run.HasCreated(shared, context))
+        {
+            // The run does not depend on what it has created, so it needs no table for it.
+            (owner as DispatcherObject)?.Acquire(context);
+            return value;
+        }
+
+        var table = GetOrCreateTable(owner);
+        if (run is null)
+        {
+            table.ThreadOwner.VerifyAccess(context);
+        }
+        else
+        {
+            // A property that follows another one is a dependency too: it can get another source.
+            table.EnsureEntry(property.Id, property);
+            run.Read(context, table.ThreadOwner, table, property.Id);
+        }
+
+        var source = table.HasBoundProperties ? table.GetBoundSource(property.Id) : default;
+        return source.IsEmpty ? value : ((BindingAccessor<T>)source.Accessor).GetValue(source.Owner);
+    }
+
+    /// <summary>
+    /// Sets the value of a property and marks the runs that have read it.
+    /// </summary>
+    /// <typeparam name="T">The type of the property.</typeparam>
+    /// <param name="owner">The object that has this storage.</param>
+    /// <param name="id">The number of the property in this storage.</param>
+    /// <param name="field">The field of the property.</param>
+    /// <param name="value">The new value.</param>
+    /// <param name="name">The name of the property. The compiler sets it.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The object belongs to another thread, the current run cannot write the property, or the property follows a source that is read-only.
+    /// </exception>
+    public readonly void Write<T>(object owner, int id, ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        var context = ReactiveContext.Current;
+        var table = _table;
+        if (table is not null && !table.HasAccess(context) && ReferenceEquals(table.Owner, owner))
+        {
+            table.VerifyAccess(context);
+        }
+
+        Write(context, table, owner, id, ref field, value, name);
+    }
+
+    /// <summary>
+    /// Sets the value of a property of an object that knows its dispatcher, and marks the runs that have read it.
+    /// </summary>
+    /// <inheritdoc cref="Write{T}(object, int, ref T, T, string)"/>
+    public readonly void Write<T>(DispatcherObject owner, int id, ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        var context = ReactiveContext.Current;
+        owner.VerifyAccess(context);
+        Write(context, _table, owner, id, ref field, value, name);
+    }
+
+    /// <summary>
+    /// All values of this type are equal, because they are no part of the value of an object.
+    /// </summary>
+    /// <param name="other">Another value.</param>
+    /// <returns><see langword="true"/>.</returns>
+    public readonly bool Equals(BindableStorage other) => true;
+
+    /// <inheritdoc/>
+    public override readonly bool Equals(object? obj) => obj is BindableStorage;
+
+    /// <inheritdoc/>
+    public override readonly int GetHashCode() => 0;
+
+    /// <summary>Compares two values, which are always equal.</summary>
+    /// <param name="left">The first one.</param>
+    /// <param name="right">The second one.</param>
+    /// <returns><see langword="true"/>.</returns>
+    public static bool operator ==(BindableStorage left, BindableStorage right) => true;
+
+    /// <summary>Compares two values, which are always equal.</summary>
+    /// <param name="left">The first one.</param>
+    /// <param name="right">The second one.</param>
+    /// <returns><see langword="false"/>.</returns>
+    public static bool operator !=(BindableStorage left, BindableStorage right) => false;
+
+    /// <summary>Gets a value indicating whether an object has a table, which it needs for readers and bound properties.</summary>
+    internal readonly bool HasTable(object owner) => GetTable(owner) is not null;
+
+    /// <summary>Gets a value indicating whether a property follows another one.</summary>
+    internal readonly bool IsBound(object owner, int id) => GetTable(owner) is { } table && !table.GetBoundSource(id).IsEmpty;
+
+    /// <summary>Gets the property that another one follows. It is empty when the property has a value of its own.</summary>
+    internal readonly Binding GetBoundSource(object owner, int id) => GetTable(owner)?.GetBoundSource(id) ?? default;
+
+    /// <summary>Makes a property follow another one, or none when the source is empty.</summary>
+    internal void SetBoundSource(object owner, BindingAccessor property, int id, Binding source)
+    {
+        var context = ReactiveContext.Current;
+        var table = GetOrCreateTable(owner);
+        table.ThreadOwner.VerifyAccess(context);
+        table.EnsureEntry(id, property);
+        context.Running?.VerifyWrite(context, table, id, property.IsCorrected, owner, property.Name);
+        table.SetBoundSource(id, source);
+        table.NotifyChanged(context, id);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryRead(ReactiveContext context, object owner, BindableTable table, int id)
+    {
+        if (table.HasBoundProperties)
+        {
+            return false;
+        }
+
+        return context.Tracker is not { } run || (ReferenceEquals(table.Owner, owner) && run.TryReadAgain(table, id));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Write<T>(ReactiveContext context, BindableTable? table, object owner, int id, ref T field, T value, string? name)
+    {
+        if (table is not null && (context.Running is not null || table.HasBoundProperties || !ReferenceEquals(table.Owner, owner)))
+        {
+            WriteSlow(context, table, owner, id, ref field, value, name);
+            return;
+        }
+
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return;
+        }
+
+        context.Running?.VerifyWrite(context, source: null, id, isCorrected: false, owner, name);
+        field = value;
+        if (table is not null && table.HasEntry(id))
+        {
+            table.NotifyChanged(context, id);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WriteSlow<T>(ReactiveContext context, BindableTable table, object owner, int id, ref T field, T value, string? name)
+    {
+        // The table of another object: the owner was copied, and nobody has read the copy yet.
+        var isCopy = table.Owner is not null && !ReferenceEquals(table.Owner, owner);
+        if (!isCopy && table.HasBoundProperties && table.GetBoundSource(id) is { IsEmpty: false } source)
+        {
+            if (source.Accessor.IsReadOnly)
+            {
+                throw new InvalidOperationException(
+                    $"{Diagnostics.Describe(owner, name)} follows {source}, which is read-only. Call Unbind on its binding before setting a value.");
+            }
+
+            ((BindingAccessor<T>)source.Accessor).SetValue(source.Owner, value);
+            return;
+        }
+
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return;
+        }
+
+        var hasEntry = !isCopy && table.HasEntry(id);
+        if (!isCopy)
+        {
+            // Nobody has read a copy, and most often it is the run that has made it.
+            context.Running?.VerifyWrite(context, table, id, hasEntry && table.GetAccessor(id).IsCorrected, owner, name);
+        }
+
+        field = value;
+        if (hasEntry)
+        {
+            table.NotifyChanged(context, id);
+        }
+    }
+
+    private readonly BindableTable? GetTable(object owner) => _table is { } table && ReferenceEquals(table.Owner, owner) ? table : null;
+
+    private BindableTable GetOrCreateTable(object owner)
+    {
+        var table = _table;
+        if (table is not null && ReferenceEquals(table.Owner, owner))
+        {
+            return table;
+        }
+
+        // A new object keeps the number of the run that has created it. A copy of an object has been given the table of the other one.
+        var created = new BindableTable(owner, table is { Owner: null } ? table.CreatedAt : 0);
+        var previous = Interlocked.CompareExchange(ref _table, created, table);
+        return ReferenceEquals(previous, table) ? created : previous!;
+    }
+}

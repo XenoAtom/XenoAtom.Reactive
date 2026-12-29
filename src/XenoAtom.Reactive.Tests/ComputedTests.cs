@@ -1,0 +1,237 @@
+namespace XenoAtom.Reactive.Tests;
+
+[TestClass]
+public sealed class ComputedTests
+{
+    [TestMethod]
+    public void Function_RunsWhenItIsReadAndAnInputHasChanged() => WithAndWithoutLoop(static () =>
+    {
+        var state = new State<int>(1);
+        var count = 0;
+        var twice = new Computed<int>(() =>
+        {
+            count++;
+            return state.Value * 2;
+        });
+        Assert.AreEqual(0, count);
+        Assert.AreEqual(2, twice.Value);
+        Assert.AreEqual(2, twice.Peek());
+        Assert.AreEqual("2", twice.ToString());
+        Assert.AreEqual(1, count);
+        state.Value = 2;
+        state.Value = 3;
+        Assert.AreEqual(1, count);
+        Assert.AreEqual(6, twice.Value);
+        Assert.AreEqual(2, count);
+    });
+
+    [TestMethod]
+    public void EqualResult_StopsThere() => WithAndWithoutLoop(static () =>
+    {
+        var number = new State<int>(1);
+        var isEven = new Computed<bool>(() => number.Value % 2 == 0);
+        var text = new Computed<string>(() => isEven.Value ? "even" : "odd");
+        var shown = "";
+        var run = new TestRun(() => shown = text.Value);
+        run.Update();
+
+        // The run is marked, because nobody knows the result yet. Then it finds out that it has nothing to do.
+        number.Value = 3;
+        Assert.IsTrue(run.IsInvalid);
+        Assert.IsFalse(run.Update());
+        Assert.IsFalse(run.IsInvalid);
+        number.Value = 4;
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual("even", shown);
+    });
+
+    [TestMethod]
+    public void Diamond_ComputesOnce()
+    {
+        var state = new State<int>(1);
+        var (left, right) = (new Computed<int>(() => state.Value + 1), new Computed<int>(() => state.Value * 10));
+        var (count, result) = (0, 0);
+        var sum = new Computed<int>(() =>
+        {
+            count++;
+            return left.Value + right.Value;
+        });
+        var run = new TestRun(() => result = sum.Value);
+        run.Update();
+        state.Value = 2;
+        run.Update();
+        Assert.AreEqual((23, 2, 2), (result, count, run.Count));
+        Assert.HasCount(1, run.Invalidations);
+        Assert.AreEqual("State<Int32>", run.Invalidations[0]);
+    }
+
+    [TestMethod]
+    public void Inputs_AreComparedInTheOrderOfTheReads()
+    {
+        // The second computed value only makes sense as long as the first one is true.
+        var items = new BindableList<int>([1]);
+        var hasItems = new Computed<bool>(() => items.Count > 0);
+        var last = new Computed<int>(() => items[^1]);
+        var shown = -1;
+        var run = new TestRun(() => shown = hasItems.Value ? last.Value : 0);
+        run.Update();
+        items.Clear();
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual(0, shown);
+    }
+
+    [TestMethod]
+    public void Exception_IsKeptLikeAValue() => WithAndWithoutLoop(static () =>
+    {
+        var state = new State<int>(0);
+        var count = 0;
+        var quotient = new Computed<int>(() =>
+        {
+            count++;
+            return 10 / state.Value;
+        });
+        Assert.ThrowsExactly<DivideByZeroException>(() => quotient.Value);
+        Assert.ThrowsExactly<DivideByZeroException>(() => quotient.Peek());
+        Assert.AreEqual(1, count);
+
+        var run = new TestRun(() => _ = quotient.Value);
+        Assert.ThrowsExactly<DivideByZeroException>(() => run.Update());
+        state.Value = 5;
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual(2, quotient.Value);
+    });
+
+    [TestMethod]
+    public void Function_ThatReadsItself_Throws() => WithAndWithoutLoop(static () =>
+    {
+        Computed<int>? first = null, second = null;
+        first = new Computed<int>(() => second!.Value) { Name = "first" };
+        second = new Computed<int>(() => first.Value);
+        Assert.Contains("\"first\" reads itself", Assert.ThrowsExactly<InvalidOperationException>(() => first.Value).Message);
+
+        // A loop that is there only sometimes.
+        var isLoop = new State<bool>(false);
+        Computed<int>? self = null;
+        self = new Computed<int>(() => isLoop.Value ? self!.Value : 1);
+        var run = new TestRun(() => _ = self.Value);
+        run.Update();
+        isLoop.Value = true;
+        Assert.ThrowsExactly<InvalidOperationException>(() => run.Update());
+        isLoop.Value = false;
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual(1, self.Value);
+    });
+
+    [TestMethod]
+    public void Function_ThatWrites_Throws()
+    {
+        var state = new State<int>(1);
+#pragma warning disable XAR102 // The analyzer finds the mistake that this test is about.
+        var computed = new Computed<int>(() => state.Value = 5) { Name = "total" };
+#pragma warning restore XAR102
+        Assert.StartsWith("State<Int32> is written in Computed<Int32> \"total\", which must only read.", Assert.ThrowsExactly<InvalidOperationException>(() => computed.Value).Message);
+        Assert.AreEqual(1, state.Value);
+        Assert.AreEqual(3, new Computed<int>(static () =>
+        {
+            var list = new BindableList<int> { 1, 2 };
+            return list.Sum();
+        }).Value);
+    }
+
+    [TestMethod]
+    public void Input_ReadInTheSameRun_ThenWritten_BringsTheComputedValueUpToDate()
+    {
+        var state = new State<int>(1);
+        var twice = new Computed<int>(() => state.Value * 2);
+        var seen = (0, 0);
+        new TestRun(() =>
+        {
+            var before = twice.Peek();
+            state.Value = 5;
+            seen = (before, twice.Value);
+        }).Update();
+        Assert.AreEqual((2, 10), seen);
+    }
+
+    [TestMethod]
+    public void Write_ToAnInputOfAComputedValueThatWasRead_RunsAgain()
+    {
+        // The state itself was not read by the run, so there is no error, but what the run has made is out of date.
+        var state = new State<int>(1);
+        var twice = new Computed<int>(() => state.Value * 2);
+        var shown = 0;
+        var run = new TestRun(() =>
+        {
+            shown = twice.Value;
+            state.Value = 5;
+        });
+        run.Update();
+        Assert.IsTrue(run.IsInvalid);
+        run.Update();
+        Assert.AreEqual(10, shown);
+        Assert.IsFalse(run.IsInvalid);
+    }
+
+    [TestMethod]
+    public void Function_IsConnected_OnlyWhileARunReadsIt()
+    {
+        var state = new State<int>(1);
+        var first = new Computed<int>(() => state.Value * 2);
+        var second = new Computed<int>(() => first.Value + 1);
+        Assert.AreEqual(3, second.Value);
+        Assert.IsNull(state.Entry.Readers);
+
+        var (a, b) = (new TestRun(() => _ = second.Value), new TestRun(() => _ = second.Value));
+        a.Update();
+        Assert.IsNotNull(state.Entry.Readers);
+        b.Update();
+        a.Dispose();
+        state.Value++;
+        Assert.IsTrue(b.Update());
+        b.Dispose();
+        Assert.IsNull(state.Entry.Readers);
+        Assert.IsNull(first.Entry.Readers);
+
+        state.Value = 10;
+        Assert.AreEqual(21, second.Value);
+    }
+
+    [TestMethod]
+    public void Function_WithoutReaders_SeesChangesOfOtherThreads()
+    {
+        // Without a loop the values belong to nobody.
+        var state = new State<int>(1);
+        var twice = new Computed<int>(() => state.Value * 2);
+        Assert.AreEqual(2, twice.Value);
+        TestLoop.OnOtherThread(() => state.Value = 2);
+        Assert.AreEqual(4, twice.Value);
+        TestLoop.OnOtherThread(() => state.Value = 3);
+        TestLoop.Run(_ =>
+        {
+            Assert.AreEqual(6, twice.Value);
+            Assert.AreEqual(6, twice.Value);
+        });
+        TestLoop.OnOtherThread(() => state.Value = 4);
+        TestLoop.Run(_ => Assert.AreEqual(8, twice.Value));
+    }
+
+    [TestMethod]
+    public void Binding_IsReadOnly()
+    {
+        var state = new State<int>(1);
+        Binding<int> binding = new Computed<int>(() => state.Value * 2);
+        Assert.IsTrue(binding.IsReadOnly);
+        Assert.AreEqual(2, binding.GetValue());
+        Assert.ThrowsExactly<InvalidOperationException>(() => binding.SetValue(1));
+        Source<int> source = new Computed<int>(() => state.Value * 3);
+        Assert.IsFalse(source.IsConstant);
+        Assert.AreEqual(3, source.GetValue());
+    }
+
+    /// <summary>A loop allows a shortcut for values without readers, so both ways need the same results.</summary>
+    private static void WithAndWithoutLoop(Action test)
+    {
+        test();
+        TestLoop.Run(_ => test());
+    }
+}

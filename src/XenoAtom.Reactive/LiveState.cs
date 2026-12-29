@@ -1,0 +1,249 @@
+namespace XenoAtom.Reactive;
+
+/// <summary>
+/// A value that any thread writes and an app shows, such as the level of a sound or the progress of a copy.
+/// </summary>
+/// <typeparam name="T">The type of the value.</typeparam>
+/// <remarks>
+/// <para>
+/// <see cref="Set"/> keeps the value, and wakes the app only when somebody has read the one before. So 1,000 writes in a second cause
+/// one update for each frame, and the last write before a frame counts.
+/// </para>
+/// <para>
+/// The reads belong to the dispatcher that runs on the thread of the first run that reads the value. Until the loop of its host turns,
+/// all reads get the same value. Without a dispatcher nobody can wake the reader: a read gets the last value then.
+/// </para>
+/// </remarks>
+public sealed class LiveState<T> : ReactiveValue
+{
+    private enum States : byte
+    {
+        /// <summary>Somebody may have read <see cref="_value"/>, so the next write has to tell the app.</summary>
+        Read,
+
+        /// <summary>The app gets the last value in the next turn of its loop.</summary>
+        Posted,
+
+        /// <summary>The app has got a value that nobody has read yet: a write has nothing to tell, and the first read gets the last value.</summary>
+        Published,
+    }
+
+    private readonly Lock _lock = new();
+
+    // The next four are used under the lock.
+    private T _next;
+    private bool _hasNext;
+    private States _state;
+    private Dispatcher? _posted;
+
+    // Only used on the thread of the reads.
+    private T _value;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="LiveState{T}"/> class.
+    /// </summary>
+    /// <param name="value">The first value.</param>
+    public LiveState(T value) => _value = _next = value;
+
+    /// <summary>
+    /// Gets the value.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The reads belong to another thread.</exception>
+    public T Value
+    {
+        get
+        {
+            var context = ReactiveContext.Current;
+            VerifyAccess(context);
+            var wasFree = OwnerDispatcher is null;
+            if (wasFree || _state != States.Read)
+            {
+                Receive(context);
+            }
+
+            TrackRead(context);
+            if (wasFree)
+            {
+                PostAfterAcquisition();
+            }
+
+            return _value;
+        }
+    }
+
+    /// <summary>
+    /// Gets the value without making the current run depend on it.
+    /// </summary>
+    /// <returns>The value.</returns>
+    /// <exception cref="InvalidOperationException">The reads belong to another thread.</exception>
+    public T Peek()
+    {
+        using (Run.Untracked())
+        {
+            return Value;
+        }
+    }
+
+    /// <summary>
+    /// Writes the value. Any thread can call it.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <remarks>It allocates nothing.</remarks>
+    public void Set(T value)
+    {
+        Dispatcher? dispatcher;
+        lock (_lock)
+        {
+            _next = value;
+            _hasNext = true;
+            dispatcher = StartPost();
+        }
+
+        Post(dispatcher);
+    }
+
+    /// <summary>
+    /// Gets a source that follows the value.
+    /// </summary>
+    /// <param name="state">The state.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="state"/> is <see langword="null"/>.</exception>
+    public static implicit operator Source<T>(LiveState<T> state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return new Binding<T>(state, Accessor.Instance);
+    }
+
+    /// <summary>
+    /// Gets the text of the value. A run that calls it depends on the value.
+    /// </summary>
+    /// <returns>The text.</returns>
+    public override string? ToString() => Value?.ToString();
+
+    internal override BindingAccessor GetAccessor() => Accessor.Instance;
+
+    /// <summary>Checks that the calling thread and the current run can call <see cref="SetNow"/>.</summary>
+    internal void VerifySetNow()
+    {
+        var context = ReactiveContext.Current;
+        VerifyAccess(context);
+        VerifyWrite(context, isCorrected: false);
+    }
+
+    /// <summary>Gets the value without looking for a later one.</summary>
+    internal T PeekNow() => _value;
+
+    /// <summary>Writes the value on the thread of the reads: the next read gets it.</summary>
+    internal void SetNow(T value)
+    {
+        lock (_lock)
+        {
+            _next = value;
+            _hasNext = false;
+        }
+
+        Change(ReactiveContext.Current, value);
+    }
+
+    /// <summary>Under the lock: gets the dispatcher that has to be told about the next value, or <see langword="null"/>.</summary>
+    private Dispatcher? StartPost()
+    {
+        // Any thread can ask for the owner. One that has stopped is nobody.
+        var dispatcher = OwnerDispatcher;
+        if (dispatcher is null || !_hasNext || _state == States.Published || IsPostedTo(dispatcher))
+        {
+            return null;
+        }
+
+        _state = States.Posted;
+        _posted = dispatcher;
+        return dispatcher;
+    }
+
+    private void Post(Dispatcher? dispatcher)
+        => dispatcher?.Host?.TryPost(PostedAction.Create(static state => state.Publish(), this), dispatcher);
+
+    /// <summary>Under the lock: what was posted to a dispatcher that has stopped never comes.</summary>
+    private bool IsPostedTo(Dispatcher? dispatcher) => _state == States.Posted && ReferenceEquals(_posted, dispatcher);
+
+    /// <summary>Another thread may have written the value just before the first run has read it, when there was nobody to tell.</summary>
+    private void PostAfterAcquisition()
+    {
+        Dispatcher? dispatcher;
+        lock (_lock)
+        {
+            dispatcher = StartPost();
+        }
+
+        Post(dispatcher);
+    }
+
+    /// <summary>In a turn of the loop: takes the last value and marks what has read the one before.</summary>
+    private void Publish()
+    {
+        var context = ReactiveContext.Current;
+        T next;
+        lock (_lock)
+        {
+            // The host can have been started again, on another thread.
+            if (!IsPostedTo(context.Dispatcher))
+            {
+                return;
+            }
+
+            _state = States.Read;
+            if (!_hasNext || EqualityComparer<T>.Default.Equals(_value, _next))
+            {
+                _hasNext = false;
+                return;
+            }
+
+            _state = States.Published;
+            _hasNext = false;
+            next = _next;
+        }
+
+        Change(context, next);
+    }
+
+    /// <summary>Before a read: takes the last value, unless the app is about to get it.</summary>
+    private void Receive(ReactiveContext context)
+    {
+        T next;
+        lock (_lock)
+        {
+            if (_state == States.Posted && IsPostedTo(OwnerDispatcher))
+            {
+                return;
+            }
+
+            _state = States.Read;
+            if (!_hasNext)
+            {
+                return;
+            }
+
+            _hasNext = false;
+            next = _next;
+        }
+
+        if (!EqualityComparer<T>.Default.Equals(_value, next))
+        {
+            Change(context, next);
+        }
+    }
+
+    private void Change(ReactiveContext context, T value)
+    {
+        _value = value;
+        NotifyChanged(context);
+    }
+
+    private sealed class Accessor() : BindingAccessor<T>(nameof(Value), isReadOnly: true, isCorrected: false)
+    {
+        public static readonly Accessor Instance = new();
+
+        public override T GetValue(object owner) => ((LiveState<T>)owner).Value;
+
+        public override void SetValue(object owner, T value) => throw CreateReadOnlyException(owner);
+    }
+}

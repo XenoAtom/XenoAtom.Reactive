@@ -1,0 +1,26 @@
+namespace XenoAtom.Reactive;
+
+/// <summary>
+/// Makes a partial property bindable: runs that read it run again after a change.
+/// </summary>
+/// <remarks>
+/// <code>
+/// public sealed partial class Service
+/// {
+///     [Bindable] public partial double Memory { get; set; }
+///     [Bindable] public partial double Limit { get; set; } = 256;
+/// }
+/// </code>
+/// The generator writes the property, and a property <c>Bind</c> of the class with a <see cref="Binding{T}"/> for each of them, such as
+/// <c>service.Bind.Limit</c>. The class needs no base class. A property costs its value only, until somebody reads it in a run.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Property, Inherited = false)]
+public sealed class BindableAttribute : Attribute
+{
+    /// <summary>
+    /// Gets or sets a value indicating whether a run can write the property after it has read it. The run then runs again. By default such
+    /// a write throws, because what the run has made from the old value would be out of date.
+    /// </summary>
+    /// <remarks>Use it for a value that a run corrects, such as an offset that has to stay in the size of a content.</remarks>
+    public bool IsCorrected { get; set; }
+}

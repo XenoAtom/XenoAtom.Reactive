@@ -1,0 +1,190 @@
+namespace XenoAtom.Reactive;
+
+/// <summary>
+/// A value that takes time to load.
+/// </summary>
+/// <typeparam name="T">The type of the value.</typeparam>
+/// <remarks>
+/// <code>
+/// var log = new AsyncState&lt;string&gt;(cancel => client.ReadLogAsync(cancel));
+/// </code>
+/// <para>
+/// The load starts with the first read of <see cref="Value"/>, which is <see cref="Loading"/> until the result is there. Then what has
+/// read it runs again. An exception of the loader is a value too.
+/// </para>
+/// <para>
+/// The loader runs outside of the run that reads the value, so the run does not depend on what the loader reads. Call
+/// <see cref="Reload"/> to load again.
+/// </para>
+/// </remarks>
+public sealed class AsyncState<T> : IDisposable
+{
+    private readonly Func<CancellationToken, Task<T>> _load;
+    private readonly LiveState<AsyncValue<T>> _value = new(Loading.Instance);
+    private readonly Lock _lock = new();
+    private CancellationTokenSource? _current;
+    private bool _isStarted;
+    private bool _isDisposed;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AsyncState{T}"/> class.
+    /// </summary>
+    /// <param name="load">Loads the value. Its token is canceled when the result is not needed any more.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="load"/> is <see langword="null"/>.</exception>
+    public AsyncState(Func<CancellationToken, Task<T>> load)
+    {
+        ArgumentNullException.ThrowIfNull(load);
+        _load = load;
+    }
+
+    /// <summary>
+    /// Gets the value: <see cref="Loading"/>, the result, or the exception of the loader. The first read starts the load.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The value belongs to another thread.</exception>
+    public AsyncValue<T> Value
+    {
+        get
+        {
+            Start();
+            return _value.Value;
+        }
+    }
+
+    /// <summary>
+    /// Gets the value without making the current run depend on it. The first read starts the load.
+    /// </summary>
+    /// <returns>The value.</returns>
+    /// <exception cref="InvalidOperationException">The value belongs to another thread.</exception>
+    public AsyncValue<T> Peek()
+    {
+        Start();
+        return _value.Peek();
+    }
+
+    /// <summary>
+    /// Loads the value again. The value is <see cref="Loading"/> until the result is there, and a load that is running is canceled.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The object is disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The value belongs to another thread, or the current run cannot write it: it only reads, or has read the value before.
+    /// </exception>
+    public void Reload()
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        _value.VerifySetNow();
+        _isStarted = true;
+        Load();
+    }
+
+    /// <summary>
+    /// Cancels a load that is running. The value stays as it is.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The value belongs to another thread.</exception>
+    public void Dispose()
+    {
+        _value.VerifyAccess();
+        _isDisposed = true;
+        SetCurrent(null)?.Cancel();
+    }
+
+    /// <summary>
+    /// Gets the text of the value. A run that calls it depends on the value.
+    /// </summary>
+    /// <returns>The text.</returns>
+    public override string? ToString() => Value.Value?.ToString();
+
+    private void Start()
+    {
+        _value.VerifyAccess();
+        if (!_isStarted && !_isDisposed)
+        {
+            _isStarted = true;
+            Load();
+        }
+    }
+
+    private void Load()
+    {
+        var cancellation = new CancellationTokenSource();
+        SetCurrent(cancellation)?.Cancel();
+        Task<T> task;
+        using (ReactiveContext.Current.LeaveRuns())
+        {
+            try
+            {
+                task = _load(cancellation.Token) ?? throw new InvalidOperationException("The loader has returned no task.");
+            }
+            catch (Exception exception)
+            {
+                task = Task.FromException<T>(exception);
+            }
+        }
+
+        // The loader can have started another load, or disposed this object.
+        if (!IsCurrent(cancellation))
+        {
+            _ = CompleteAsync(task, cancellation);
+        }
+        else if (task.IsCompleted)
+        {
+            SetCurrent(null);
+            _value.SetNow(GetResult(task));
+        }
+        else
+        {
+            if (!_value.PeekNow().IsLoading)
+            {
+                _value.SetNow(Loading.Instance);
+            }
+
+            _ = CompleteAsync(task, cancellation);
+        }
+    }
+
+    private async Task CompleteAsync(Task<T> task, CancellationTokenSource cancellation)
+    {
+        await ((Task)task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        var result = GetResult(task);
+        lock (_lock)
+        {
+            // Under the lock: a load that starts now must not be followed by the result of the last one.
+            if (ReferenceEquals(_current, cancellation))
+            {
+                _current = null;
+                _value.Set(result);
+            }
+        }
+
+        cancellation.Dispose();
+    }
+
+    private static AsyncValue<T> GetResult(Task<T> task)
+    {
+        if (task.IsCompletedSuccessfully)
+        {
+            return task.Result;
+        }
+
+        return task.Exception is { } exception
+            ? exception.InnerExceptions.Count == 1 ? exception.InnerException! : exception
+            : new TaskCanceledException(task);
+    }
+
+    private bool IsCurrent(CancellationTokenSource cancellation)
+    {
+        lock (_lock)
+        {
+            return ReferenceEquals(_current, cancellation);
+        }
+    }
+
+    private CancellationTokenSource? SetCurrent(CancellationTokenSource? cancellation)
+    {
+        lock (_lock)
+        {
+            var previous = _current;
+            _current = cancellation;
+            return previous;
+        }
+    }
+}

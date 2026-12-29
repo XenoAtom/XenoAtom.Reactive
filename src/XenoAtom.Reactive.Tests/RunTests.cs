@@ -1,0 +1,424 @@
+namespace XenoAtom.Reactive.Tests;
+
+[TestClass]
+public sealed class RunTests
+{
+    [TestMethod]
+    public void Write_MarksOnly_AndUpdateRunsOnce()
+    {
+        var (first, second, other) = (new State<int>(1), new State<int>(2), new State<int>(3));
+        var sum = 0;
+        var run = new TestRun(() => sum = first.Value + second.Value);
+        Assert.IsTrue(run.IsInvalid);
+        Assert.IsTrue(run.Update());
+        Assert.IsFalse(run.IsInvalid);
+        Assert.IsFalse(run.Update());
+
+        first.Value = 10;
+        second.Value = 20;
+        other.Value = 30;
+        Assert.AreEqual(3, sum);
+        Assert.IsTrue(run.IsInvalid);
+        Assert.HasCount(1, run.Invalidations);
+
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual((30, 2), (sum, run.Count));
+
+        // The same value is no change.
+        first.Value = 10;
+        Assert.IsFalse(run.IsInvalid);
+    }
+
+    [TestMethod]
+    public void Run_DependsOnlyOnItsLastReads()
+    {
+        var (condition, first, second) = (new State<bool>(true), new State<int>(1), new State<int>(2));
+        var run = new TestRun(() => _ = condition.Value ? first.Value : second.Value);
+        run.Update();
+        second.Value++;
+        Assert.IsFalse(run.IsInvalid);
+
+        condition.Value = false;
+        run.Update();
+        first.Value++;
+        Assert.IsFalse(run.IsInvalid);
+        second.Value++;
+        Assert.IsTrue(run.IsInvalid);
+    }
+
+    [TestMethod]
+    public void Peek_AndUntracked_LeaveNoLink()
+    {
+        var (first, second, third) = (new State<int>(1), new State<int>(2), new State<int>(3));
+        var inner = new TestRun(() => _ = third.Value);
+        var run = new TestRun(() =>
+        {
+            _ = first.Peek();
+            using (Run.Untracked())
+            {
+                _ = second.Value;
+                using (Run.Untracked())
+                {
+                }
+
+                _ = second.Value;
+                inner.Update();
+            }
+
+            _ = third.Value;
+        });
+        run.Update();
+        first.Value++;
+        second.Value++;
+        Assert.IsFalse(run.IsInvalid);
+        third.Value++;
+        Assert.IsTrue(run.IsInvalid);
+        Assert.IsTrue(inner.IsInvalid);
+    }
+
+    [TestMethod]
+    public void Run_DoesNotDependOnWhatItHasCreated()
+    {
+        State<int>? created = null;
+        var outside = new State<int>(1);
+        var run = new TestRun(() =>
+        {
+            created = new State<int>(outside.Value);
+            created.Value++;
+            _ = created.Value;
+            created.Value++;
+        });
+        run.Update();
+        created!.Value++;
+        Assert.IsFalse(run.IsInvalid);
+
+        // Another run does, and also the same one the next time.
+        var reader = new TestRun(() => _ = created.Value);
+        reader.Update();
+        created.Value++;
+        Assert.IsTrue(reader.IsInvalid);
+        outside.Value++;
+        Assert.IsTrue(run.IsInvalid);
+    }
+
+    [TestMethod]
+    public void Run_DoesNotDependOnWhatARunInsideItHasCreated()
+    {
+        State<int>? inner = null;
+        var outer = new State<int>(1);
+        var child = new TestRun(() =>
+        {
+            inner = new State<int>(1);
+            _ = outer.Value;
+        });
+        var run = new TestRun(() =>
+        {
+            var own = new State<int>(1);
+            child.Update();
+            _ = inner!.Value + own.Value;
+            own.Value++;
+            inner.Value++;
+        });
+        run.Update();
+        inner!.Value++;
+        Assert.IsFalse(run.IsInvalid);
+        outer.Value++;
+        Assert.IsTrue(child.IsInvalid);
+        Assert.IsFalse(run.IsInvalid);
+    }
+
+    [TestMethod]
+    public void Run_DependsOnTheInputsOfAComputedValueThatItHasCreated()
+    {
+        var outside = new State<int>(1);
+        State<int>? inside = null;
+        var result = 0;
+        var run = new TestRun(() =>
+        {
+            inside = new State<int>(10);
+            var half = new Computed<int>(() => outside.Value + inside.Value);
+            var computed = new Computed<int>(() => half.Value * 2);
+            result = computed.Value;
+        });
+        run.Update();
+        inside!.Value++;
+        Assert.IsFalse(run.IsInvalid);
+        outside.Value = 2;
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual(24, result);
+    }
+
+    [TestMethod]
+    public void Write_AfterARead_ThrowsAndNamesBoth()
+    {
+        var state = new State<int>(1) { Name = "width" };
+        var run = new TestRun(() => state.Value = state.Value + 1) { Name = "Layout" };
+        var exception = Assert.ThrowsExactly<InvalidOperationException>(() => run.Update());
+        Assert.StartsWith("State<Int32> \"width\" is written in Layout, which has read it before.", exception.Message);
+        Assert.AreEqual(1, state.Value);
+
+        // Without a read before, or with Peek.
+        new TestRun(() => state.Value = state.Peek() + 1).Update();
+        new TestRun(() =>
+        {
+            state.Value = 3;
+            _ = state.Value;
+        }).Update();
+
+        // This is a read and a write: the run would never end.
+        Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() => state.Value++).Update());
+    }
+
+    [TestMethod]
+    public void Write_AfterARead_OnlyOneRunBefore_Works()
+    {
+        // The run has read the value the last time, and not yet this time.
+        var (state, other) = (new State<int>(1), new State<int>(1));
+        var isFirst = true;
+        var run = new TestRun(() =>
+        {
+            _ = other.Value;
+            if (!isFirst)
+            {
+                state.Value = 5;
+            }
+
+            isFirst = false;
+            _ = state.Value;
+        });
+        run.Update();
+        other.Value++;
+        Assert.IsTrue(run.Update());
+
+        // It has read the new value, so it is up to date.
+        Assert.IsFalse(run.IsInvalid);
+        Assert.HasCount(1, run.Invalidations);
+    }
+
+    [TestMethod]
+    public void Write_InARunInside_AfterAReadAround_Throws()
+    {
+        var state = new State<int>(1);
+        var inner = new TestRun(() => state.Value = 2) { Name = "Inner" };
+        var outer = new TestRun(() =>
+        {
+            _ = state.Value;
+            inner.Update();
+        }) { Name = "Outer" };
+        var exception = Assert.ThrowsExactly<InvalidOperationException>(() => outer.Update());
+        Assert.Contains("is written in Inner, but Outer, which is running around it, has read it before", exception.Message);
+        Assert.IsFalse(inner.IsRunning);
+        Assert.IsFalse(outer.IsRunning);
+        Assert.IsNull(Run.Current);
+    }
+
+    [TestMethod]
+    public void Write_InAPureRun_Throws_ExceptToWhatItHasCreated()
+    {
+        var state = new State<int>(1);
+        var run = new TestRun(() => state.Value = 2) { Name = "Render", IsPureRun = true };
+        Assert.Contains("is written in Render, which must only read", Assert.ThrowsExactly<InvalidOperationException>(() => run.Update()).Message);
+
+        var inner = new TestRun(() => state.Value = 2);
+        Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() => inner.Update()) { IsPureRun = true }.Update());
+        new TestRun(static () => new State<int>(1).Value = 2) { IsPureRun = true }.Update();
+        Assert.AreEqual(1, state.Value);
+    }
+
+    [TestMethod]
+    public void Write_ToACorrectedValue_RunsAgain()
+    {
+        var (offset, maximum) = (new State<int>(50) { IsCorrected = true }, new State<int>(100));
+        var shown = 0;
+        var run = new TestRun(() =>
+        {
+            shown = offset.Value;
+            offset.Value = Math.Min(shown, maximum.Value);
+        }) { Name = "Scroll" };
+        run.Update();
+        Assert.IsFalse(run.IsInvalid);
+
+        maximum.Value = 10;
+        run.Update();
+        Assert.IsTrue(run.IsInvalid);
+        Assert.AreEqual("State<Int32>, written by Scroll", run.Invalidations[^1]);
+        run.Update();
+        Assert.AreEqual((10, 3), (shown, run.Count));
+        Assert.IsFalse(run.IsInvalid);
+    }
+
+    [TestMethod]
+    public void Invalidate_RunsWithoutAChange()
+    {
+        var run = new TestRun(static () => { });
+        run.Update();
+        run.Invalidate();
+        run.Invalidate();
+        Assert.AreEqual("Invalidate", run.Invalidations.Single());
+        Assert.IsTrue(run.Update());
+        Assert.IsFalse(run.Update());
+
+        // In the run itself it asks for another one.
+        var count = 0;
+        TestRun? self = null;
+        self = new TestRun(() =>
+        {
+            if (count++ == 0)
+            {
+                self!.Invalidate();
+            }
+        });
+        self.Update();
+        Assert.IsTrue(self.IsInvalid);
+        Assert.IsTrue(self.Update());
+        Assert.IsFalse(self.IsInvalid);
+    }
+
+    [TestMethod]
+    public void Exception_ComesOut_AndTheRunIsTriedAgainAfterAChange()
+    {
+        var state = new State<int>(0);
+        var after = new State<int>(0);
+        var result = 0;
+        var run = new TestRun(() =>
+        {
+            result = 10 / state.Value;
+            _ = after.Value;
+        });
+        Assert.ThrowsExactly<DivideByZeroException>(() => run.Update());
+        Assert.IsNull(Run.Current);
+        Assert.IsFalse(run.IsInvalid);
+        Assert.IsFalse(run.Update());
+
+        state.Value = 5;
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual(2, result);
+        after.Value = 1;
+        Assert.IsTrue(run.IsInvalid);
+    }
+
+    [TestMethod]
+    public void Dispose_EndsAllDependencies()
+    {
+        var state = new State<int>(1);
+        var run = new TestRun(() => _ = state.Value);
+        run.Update();
+        run.Dispose();
+        run.Dispose();
+        Assert.IsNull(state.Entry.Readers);
+        state.Value++;
+        Assert.IsEmpty(run.Invalidations);
+        Assert.IsTrue(run.IsDisposed);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => run.Update());
+    }
+
+    [TestMethod]
+    public void Dispose_InTheRunItself_LetsItEnd()
+    {
+        var (first, second) = (new State<int>(1), new State<int>(1));
+        var isAtEnd = false;
+        TestRun? run = null;
+        run = new TestRun(() =>
+        {
+            _ = first.Value;
+            run!.Dispose();
+            _ = second.Value;
+            second.Value++;
+            isAtEnd = true;
+        });
+        Assert.IsTrue(run.Update());
+        Assert.IsTrue(isAtEnd);
+        Assert.IsNull(first.Entry.Readers);
+        Assert.IsNull(second.Entry.Readers);
+    }
+
+    [TestMethod]
+    public void Dispose_OfAnotherRun_WhileItRuns_OrWhileItIsMarked()
+    {
+        var state = new State<int>(1);
+        TestRun? outer = null;
+        var inner = new TestRun(() => outer!.Dispose());
+        outer = new TestRun(() =>
+        {
+            _ = state.Value;
+            inner.Update();
+        });
+        outer.Update();
+        Assert.IsNull(state.Entry.Readers);
+
+        // The hook of one run disposes others which wait for the same change.
+        var runs = new List<TestRun>();
+        for (var i = 0; i < 10; i++)
+        {
+            var index = i;
+            runs.Add(new TestRun(() => _ = state.Value)
+            {
+                WhenInvalidated = () =>
+                {
+                    runs[(index + 5) % 10].Dispose();
+                    runs[index].Dispose();
+                },
+            });
+            runs[i].Update();
+        }
+
+        state.Value++;
+        Assert.IsNull(state.Entry.Readers);
+        Assert.AreEqual(5, runs.Sum(static run => run.Invalidations.Count));
+    }
+
+    [TestMethod]
+    public void Exception_OfAHook_DoesNotHideTheChangeFromOthers()
+    {
+        var state = new State<int>(1);
+        var runs = Enumerable.Range(0, 3).Select(i => new TestRun(() => _ = state.Value) { WhenInvalidated = () => throw new FormatException($"{i}") }).ToArray();
+        Array.ForEach(runs, static run => run.Update());
+        Assert.ThrowsExactly<FormatException>(() => state.Value = 2);
+        Assert.IsTrue(runs.All(static run => run.IsInvalid));
+        Assert.AreEqual(2, state.Value);
+        Assert.IsTrue(runs.All(static run => run.Update()));
+    }
+
+    [TestMethod]
+    public void Update_InTheRunItself_Throws()
+    {
+        TestRun? run = null;
+        run = new TestRun(() => run!.Update());
+        Assert.ThrowsExactly<InvalidOperationException>(() => run.Update());
+        Assert.IsFalse(run.IsRunning);
+    }
+
+    [TestMethod]
+    public void Current_IsTheInnermostRun()
+    {
+        TestRun? outer = null, inner = null;
+        inner = new TestRun(() => Assert.AreSame(inner, Run.Current));
+        outer = new TestRun(() =>
+        {
+            Assert.AreSame(outer, Run.Current);
+            inner.Update();
+            Assert.AreSame(outer, Run.Current);
+            Assert.IsTrue(outer!.IsRunning);
+        });
+        Assert.IsNull(Run.Current);
+        Assert.IsTrue(outer.Update());
+        Assert.IsNull(Run.Current);
+    }
+
+    [TestMethod]
+    public void RunInside_DoesNotGiveItsReadsToTheOneAround()
+    {
+        var (inner, outer) = (new State<int>(1), new State<int>(1));
+        var child = new TestRun(() => _ = inner.Value);
+        var parent = new TestRun(() =>
+        {
+            _ = outer.Value;
+            child.Update();
+            _ = outer.Value;
+        });
+        parent.Update();
+        inner.Value++;
+        Assert.IsTrue(child.IsInvalid);
+        Assert.IsFalse(parent.IsInvalid);
+    }
+}

@@ -1,0 +1,95 @@
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Reactive;
+
+/// <summary>What the library knows about a thread. All of it is behind one thread-static field, because every read and every write needs it.</summary>
+internal sealed class ReactiveContext
+{
+    // Each thread counts in a range of its own, so that a number says on which thread it was taken.
+    private const int ClockBits = 44;
+
+    private static long s_lastContext;
+
+    [ThreadStatic]
+    private static ReactiveContext? t_current;
+
+    private BindableTable? _createdInRun;
+
+    private ReactiveContext()
+    {
+        Clock = Interlocked.Increment(ref s_lastContext) << ClockBits;
+        Changes = Clock;
+    }
+
+    /// <summary>Gets the context of the calling thread.</summary>
+    public static ReactiveContext Current
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => t_current ?? Create();
+    }
+
+    /// <summary>The run that records what is read now, or <see langword="null"/>: outside of runs, and while reads are not tracked.</summary>
+    public Run? Tracker;
+
+    /// <summary>The innermost run that is running, also while its reads are not tracked.</summary>
+    public Run? Running;
+
+    /// <summary>The dispatcher of this thread, as long as a host runs on it.</summary>
+    public Dispatcher? Dispatcher;
+
+    /// <summary>The dispatcher that <see cref="Reactive.Dispatcher.Current"/> returns. A host may not run on it yet.</summary>
+    public Dispatcher? CurrentDispatcher;
+
+    /// <summary>Counts the runs of this thread. It tells what a run has created: everything with a number between its start and now.</summary>
+    public long Clock;
+
+    /// <summary>Counts the changes of values on this thread, and its dispatchers.</summary>
+    public long Changes;
+
+    /// <summary>The run that has written the value which made a running run invalid.</summary>
+    public Run? WriterDuringRun;
+
+    /// <summary>The number of runs created on this thread.</summary>
+    public int RunCount;
+
+    /// <summary>Gets the number to keep in an object that is created now: 0 outside of runs.</summary>
+    public long CreationStamp => Running is null ? 0 : Clock;
+
+    /// <summary>Gets the table that all bindable objects created by the current run share until somebody reads them.</summary>
+    public BindableTable? GetTableOfNewObject()
+    {
+        if (Running is null)
+        {
+            return null;
+        }
+
+        var table = _createdInRun;
+        if (table is null || table.CreatedAt != Clock)
+        {
+            _createdInRun = table = new BindableTable(owner: null, Clock);
+        }
+
+        return table;
+    }
+
+    /// <summary>Runs code outside of all runs until the result is disposed: it can write, and nothing depends on what it reads.</summary>
+    public OutsideScope LeaveRuns() => new(this);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ReactiveContext Create() => t_current = new ReactiveContext();
+
+    public readonly ref struct OutsideScope
+    {
+        private readonly ReactiveContext _context;
+        private readonly Run? _running;
+        private readonly Run? _tracker;
+
+        public OutsideScope(ReactiveContext context)
+        {
+            (_context, _running, _tracker) = (context, context.Running, context.Tracker);
+            (context.Running, context.Tracker) = (null, null);
+        }
+
+        public void Dispose() => (_context.Running, _context.Tracker) = (_running, _tracker);
+    }
+}

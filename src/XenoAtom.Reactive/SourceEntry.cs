@@ -1,0 +1,206 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
+
+namespace XenoAtom.Reactive;
+
+/// <summary>What the library keeps for a value that somebody reads. 16 bytes.</summary>
+internal struct SourceEntry
+{
+    /// <summary>Another number after each change.</summary>
+    public int Version;
+
+    /// <summary>
+    /// Where the run that has read the value last keeps its link. It is only a hint, because several runs can read a value: whoever uses
+    /// it looks whether the link is there.
+    /// </summary>
+    public int LastLink;
+
+    /// <summary>The runs to mark after a change: <see langword="null"/>, one <see cref="Run"/>, or a <see cref="ReaderList"/>.</summary>
+    public object? Readers;
+
+    /// <summary>Gets the entry of the source of a link.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ref SourceEntry Get(DispatcherObject source, int id)
+    {
+        if (source.GetType() == typeof(BindableTable))
+        {
+            return ref Unsafe.As<BindableTable>(source).GetEntry(id);
+        }
+
+        Debug.Assert(source is ReactiveValue);
+        return ref Unsafe.As<ReactiveValue>(source).Entry;
+    }
+
+    /// <summary>Marks all runs that read the value.</summary>
+    /// <param name="source">The value that was written. A run can depend on it through computed values.</param>
+    /// <param name="id">The number of the property that was written.</param>
+    /// <param name="writer">The run that has written it.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly void MarkReaders(DispatcherObject source, int id, Run? writer)
+    {
+        var readers = Readers;
+        if (readers is null)
+        {
+            return;
+        }
+
+        if (readers.GetType() == typeof(ReaderList))
+        {
+            Unsafe.As<ReaderList>(readers).Mark(source, id, writer);
+        }
+        else
+        {
+            Unsafe.As<Run>(readers).Mark(source, id, writer);
+        }
+    }
+
+    /// <summary>Adds a run to the readers of a value.</summary>
+    /// <param name="source">The value.</param>
+    /// <param name="id">The number of the property in a <see cref="BindableTable"/>.</param>
+    /// <param name="run">The run.</param>
+    /// <param name="linkIndex">The index of the link in the run, which exists already.</param>
+    /// <param name="hint">The <see cref="LastLink"/> before this read.</param>
+    /// <returns>The index for <see cref="Link.ReaderIndex"/>.</returns>
+    public static int AddReader(DispatcherObject source, int id, Run run, int linkIndex, int hint)
+    {
+        ref var entry = ref Get(source, id);
+        switch (entry.Readers)
+        {
+            case null:
+                entry.Readers = run;
+                (source as ReactiveValue)?.OnFirstReader();
+                return 0;
+
+            case Run first:
+                var readers = new ReaderList();
+                readers.Add(first, first.FindOnlyConnectedLink(source, id, hint));
+                entry.Readers = readers;
+                return readers.Add(run, linkIndex);
+
+            default:
+                return Unsafe.As<ReaderList>(entry.Readers).Add(run, linkIndex);
+        }
+    }
+
+    /// <summary>Removes a run from the readers of a value.</summary>
+    public static void RemoveReader(DispatcherObject source, int id, int readerIndex)
+    {
+        ref var entry = ref Get(source, id);
+        Debug.Assert(readerIndex != Link.NotConnected);
+        if (entry.Readers is ReaderList list)
+        {
+            list.RemoveAt(readerIndex);
+            if (list.Count > 0)
+            {
+                return;
+            }
+        }
+
+        entry.Readers = null;
+        (source as ReactiveValue)?.OnLastReaderGone();
+    }
+
+    /// <summary>Tells the readers of a value that a run keeps its link at another place.</summary>
+    public static void MoveLink(DispatcherObject source, int id, int readerIndex, int linkIndex)
+    {
+        ref var entry = ref Get(source, id);
+        entry.LastLink = linkIndex;
+        if (entry.Readers is ReaderList list)
+        {
+            list.SetLinkIndex(readerIndex, linkIndex);
+        }
+    }
+}
+
+/// <summary>The runs that read a value, when there are several.</summary>
+internal sealed class ReaderList
+{
+    private const int MinCapacity = 4;
+
+    private Reader[] _items = new Reader[MinCapacity];
+
+    public int Count { get; private set; }
+
+    public int Capacity => _items.Length;
+
+    public int Add(Run run, int linkIndex)
+    {
+        var index = Count;
+        if (index == _items.Length)
+        {
+            Array.Resize(ref _items, index * 2);
+        }
+
+        _items[index] = new Reader(run, linkIndex);
+        Count = index + 1;
+        return index;
+    }
+
+    public void SetLinkIndex(int index, int linkIndex) => _items[index].LinkIndex = linkIndex;
+
+    /// <summary>Gets a value indicating whether a run has a link before an index.</summary>
+    public bool HasLinkBefore(Run run, int linkIndex)
+    {
+        foreach (ref readonly var item in _items.AsSpan(0, Count))
+        {
+            if (ReferenceEquals(item.Run, run) && item.LinkIndex < linkIndex)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public void RemoveAt(int index)
+    {
+        // The last one takes the place, and its link has to know.
+        var last = --Count;
+        if (index != last)
+        {
+            ref var moved = ref _items[last];
+            moved.Run.SetReaderIndex(moved.LinkIndex, index);
+            _items[index] = moved;
+        }
+
+        _items[last] = default;
+
+        // A model that lives long must not keep the room for all runs that have come and gone.
+        if (_items.Length > MinCapacity * 4 && last < _items.Length / 4)
+        {
+            Array.Resize(ref _items, _items.Length / 2);
+        }
+    }
+
+    public void Mark(DispatcherObject source, int id, Run? writer)
+    {
+        // Downwards: a run that is disposed meanwhile is replaced by one that is marked already.
+        ExceptionDispatchInfo? exception = null;
+        for (var i = Count - 1; i >= 0; i--)
+        {
+            if (i >= Count)
+            {
+                continue;
+            }
+
+            try
+            {
+                _items[i].Run.Mark(source, id, writer);
+            }
+            catch (Exception e)
+            {
+                // The hook of one run must not hide the change from the others.
+                exception ??= ExceptionDispatchInfo.Capture(e);
+            }
+        }
+
+        exception?.Throw();
+    }
+
+    private struct Reader(Run run, int linkIndex)
+    {
+        public readonly Run Run = run;
+        public int LinkIndex = linkIndex;
+    }
+}

@@ -3,6 +3,9 @@
 
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <!-- For the unions, which .NET 10 does not select by itself. -->
+    <LangVersion>15.0</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Reactive values, bindable properties and a dispatcher for .NET user interfaces: a change wakes only what has read it, without allocations and ready for NativeAOT.</Description>
     <PackageTags>reactive;signals;binding;state;computed;dispatcher;source-generator;ui;nativeaot</PackageTags>
   </PropertyGroup>

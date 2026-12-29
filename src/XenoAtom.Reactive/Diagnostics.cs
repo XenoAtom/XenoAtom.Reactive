@@ -1,0 +1,41 @@
+using System.Diagnostics;
+
+namespace XenoAtom.Reactive;
+
+/// <summary>The names of things in messages.</summary>
+internal static class Diagnostics
+{
+    /// <summary>Describes a value, such as <c>Service.Memory</c> or <c>State&lt;Int32&gt; "count"</c>.</summary>
+    public static string Describe(object? source, int id = 0) => source switch
+    {
+        null => "nothing",
+        BindableTable table => Describe(table.Owner, table.TryGetAccessor(id)?.Name),
+        ReactiveValue { Name: { } name } => $"{Describe(source.GetType())} \"{name}\"",
+        Run run => run.ToString(),
+        _ => Describe(source.GetType()),
+    };
+
+    /// <summary>Describes a property of an object.</summary>
+    public static string Describe(object? owner, string? property)
+    {
+        var name = owner is null ? "a new object" : Describe(owner.GetType());
+        return property is null ? name : $"{name}.{property}";
+    }
+
+    /// <summary>Describes a type, such as <c>State&lt;Int32&gt;</c>.</summary>
+    public static string Describe(Type type)
+    {
+        var name = type.Name;
+        if (!type.IsGenericType)
+        {
+            return name;
+        }
+
+        var end = name.IndexOf('`');
+        return $"{(end < 0 ? name : name[..end])}<{string.Join(", ", type.GetGenericArguments().Select(static argument => Describe(argument)))}>";
+    }
+
+    /// <summary>Describes a function by the method that contains it.</summary>
+    public static string Describe(Delegate function)
+        => DiagnosticMethodInfo.Create(function) is { } method ? $"{method.DeclaringTypeName}.{method.Name}" : "a function";
+}
