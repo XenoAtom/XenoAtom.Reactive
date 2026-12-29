@@ -331,6 +331,23 @@ public sealed class ComputedTests
     });
 
     /// <summary>A loop allows a shortcut for values without readers, so both ways need the same results.</summary>
+    [TestMethod]
+    public void Input_ThatChangesWhileTheOthersAreCompared_IsNotLost() => WithAndWithoutLoop(static () =>
+    {
+        // Nobody marks a computed value that no run reads. It has compared the first input when the second one starts a loader.
+        var (first, isOn) = (new State<int>(1), new State<bool>(false));
+        var loader = new AsyncState<int>(_ =>
+        {
+            first.Value = 2;
+            return Task.FromResult(0);
+        });
+        var second = new Computed<int>(() => isOn.Value && loader.IsLoading ? 1 : 0);
+        var sum = new Computed<int>(() => first.Value + second.Value);
+        Assert.AreEqual(1, sum.Value);
+        isOn.Value = true;
+        Assert.AreEqual(2, sum.Value);
+    });
+
     private static void WithAndWithoutLoop(Action test)
     {
         test();

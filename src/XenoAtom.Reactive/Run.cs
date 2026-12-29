@@ -276,6 +276,7 @@ public abstract class Run : DispatcherObject, IDisposable
         // A change from here on marks the run again: the function of a computed value can start a loader, which writes something that this
         // run has looked at already.
         _states = (_states & ~States.Invalid) | States.Checking;
+        var changes = context.Changes;
         newer = default;
         try
         {
@@ -306,7 +307,8 @@ public abstract class Run : DispatcherObject, IDisposable
                 }
             }
 
-            return IsInvalid;
+            // Nobody marks a run that is not connected, so any change can be one of its values.
+            return IsInvalid || (!IsConnected && context.Changes != changes);
         }
         catch
         {
