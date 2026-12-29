@@ -144,7 +144,8 @@ internal static class BindableWriter
 
             // Function pointers would do, but an app needs AllowUnsafeBlocks for them.
             var setter = property.IsReadOnly ? "null" : $"static (owner, value) => (({type.FullName})owner).{name} = value";
-            writer.Line($"public static readonly {Library}.BindableProperty<{property.PropertyType}> {name} = new(\"{property.Name}\", {i % PropertiesOfStorage}, {GetStorage(i)}, static owner => (({type.FullName})owner).{name}, {setter}, isCorrected: {(property.IsCorrected ? "true" : "false")});");
+            var isInRecord = type.IsRecord ? " { IsInRecord = true }" : "";
+            writer.Line($"public static readonly {Library}.BindableProperty<{property.PropertyType}> {name} = new(\"{property.Name}\", {i % PropertiesOfStorage}, {GetStorage(i)}, static owner => (({type.FullName})owner).{name}, {setter}, isCorrected: {(property.IsCorrected ? "true" : "false")}){isInRecord};");
         }
 
         writer.Close();

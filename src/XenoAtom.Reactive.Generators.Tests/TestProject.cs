@@ -55,7 +55,7 @@ internal sealed class TestProject
     public string[] GetProblems()
     {
         var analyzed = _output
-            .WithAnalyzers([new ComputedAnalyzer()])
+            .WithAnalyzers([new ComputedAnalyzer(), new BindingAnalyzer()])
             .GetAllDiagnosticsAsync()
             .GetAwaiter()
             .GetResult();

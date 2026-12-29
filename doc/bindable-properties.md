@@ -71,7 +71,7 @@ Two objects are never mixed up, also when their class overrides `Equals`.
 - A copy of a record, as in `service with { Limit = 1 }`, has its own readers. The copy reads the values of the original without recording it in a run.
 - A copy of a record that a run has read keeps the original in memory, until a bindable property of the copy is written or a run reads one.
 - A computed value can make such a copy. The compiler does not tell when it makes one, so a write in a run that only reads throws only for a record that a run has read before.
-- Do not bind the properties of a record. The compiler copies and compares fields, and a property that follows another one does not use its field: a copy, `==` and `GetHashCode()` see the value from before the binding.
+- A property of a record can be the source of a binding, but it cannot follow another value: `BindTo` on it is an error of the compiler, and throws when the binding comes from a variable. The compiler copies and compares fields, and a property that follows another one does not use its field.
 
 ## Messages
 
@@ -82,6 +82,7 @@ Two objects are never mixed up, also when their class overrides `Equals`.
 | `XAR003` | Error | The names `Bind`, `Bindings`, `__BindableProperties`, `__owner` and all that start with `__bindables` are reserved for the generator |
 | `XAR004` | Error | The type of the property cannot be the type argument of a binding, such as `Span<T>`, or a type parameter that allows it |
 | `XAR005` | Error | A bindable property must be in a class, and not in a struct |
+| `XAR006` | Error | A property of a record cannot follow another value |
 | `XAR101` | Warning | A computed value reads nothing that can change |
 | `XAR102` | Warning | A computed value writes |
 | `XAR103` | Warning | A property such as `State<int> Count => new(0)` creates a new value each time |

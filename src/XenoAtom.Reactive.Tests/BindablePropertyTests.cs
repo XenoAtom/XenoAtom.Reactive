@@ -253,6 +253,31 @@ public sealed class BindablePropertyTests
     }
 
     [TestMethod]
+    public void Record_CannotFollowAnotherValue_ButCanBeFollowed()
+    {
+        // The analyzer finds the direct call. It does not see where a variable comes from.
+        var (point, circle) = (new Point("A") { X = 1 }, new Circle { Radius = 2 });
+        var x = point.Bind.X;
+        foreach (var source in (Source<int>[])[circle.Bind.Radius, new State<int>(3), 4])
+        {
+            Assert.StartsWith("Point.X cannot follow another value", Assert.ThrowsExactly<InvalidOperationException>(() => x.BindTo(source)).Message);
+        }
+
+        Assert.IsFalse(x.IsBound);
+        Assert.AreEqual(1, point.X);
+
+        // The value stays in the record, so a copy and a comparison see it.
+        circle.Bind.Radius.BindTo(x);
+        circle.Radius = 5;
+        Assert.AreEqual(new Point("A") { X = 5 }, point);
+        Assert.AreEqual(5, (point with { }).X);
+        point.X = 6;
+        Assert.AreEqual(6, circle.Radius);
+        x.SetValue(7);
+        Assert.AreEqual(7, circle.Radius);
+    }
+
+    [TestMethod]
     public void Object_BelongsToTheDispatcher_WithAndWithoutABaseClass()
     {
         var (model, control) = (new Service(), new Slider());

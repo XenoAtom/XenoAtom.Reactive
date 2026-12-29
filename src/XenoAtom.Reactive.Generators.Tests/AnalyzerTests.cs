@@ -87,6 +87,40 @@ public sealed class AnalyzerTests
     }
 
     [TestMethod]
+    [DataRow("r.Bind.X.BindTo(c.Bind.Y)", true)]
+    [DataRow("r.Bind.X.BindTo(1)", true)]
+    [DataRow("(r.Bind).X.BindTo(state)", true)]
+    [DataRow("r?.Bind.X.BindTo(state)", true)]
+    [DataRow("new List<Source<int>>().ForEach(r.Bind.X.BindTo)", true)]
+    [DataRow("derived.Bind.X.BindTo(state)", true)]
+    [DataRow("other.Bind.Z.BindTo(state)", true)]
+    [DataRow("c.Bind.Y.BindTo(r.Bind.X)", false)]
+    [DataRow("r.Bind.X.SetValue(1)", false)]
+    [DataRow("c.Bind.Y.BindTo(state)", false)]
+    public void Property_OfARecordThatFollowsAnotherValue(string call, bool isReported)
+    {
+        // Records of the same project, and one of another assembly.
+        var library = new TestProject("public partial record Other { [Bindable] public partial int Z { get; set; } }", name: "Library");
+        var problems = new TestProject(
+            $$"""
+            public partial record R(string Name) { [Bindable] public partial int X { get; set; } }
+            public sealed partial record Derived(string Name) : R(Name) { [Bindable] public partial int Y { get; set; } }
+            public partial class C { [Bindable] public partial int Y { get; set; } }
+            public static class Program { public static void Run(R r, Derived derived, Other other, C c, State<int> state) => {{call}}; }
+            """,
+            library).GetProblems();
+        if (!isReported)
+        {
+            Assert.IsEmpty(problems);
+            return;
+        }
+
+        Assert.HasCount(1, problems);
+        Assert.StartsWith("XAR006: ", problems[0]);
+        Assert.Contains("a property of the record", problems[0]);
+    }
+
+    [TestMethod]
     [DataRow("public State<int> P => new(1);", true)]
     [DataRow("public ReactiveValue P => new State<int>(1);", true)]
     [DataRow("public BindableList<int> P { get { return new(); } }", true)]

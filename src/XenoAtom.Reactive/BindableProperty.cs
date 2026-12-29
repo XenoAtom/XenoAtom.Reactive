@@ -54,6 +54,12 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     /// </summary>
     public int Id { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether this is a property of a record, which cannot follow another value. The compiler copies and compares
+    /// the fields of a record, and a property that follows another value does not use its field.
+    /// </summary>
+    public bool IsInRecord { get; init; }
+
     internal override BindableProperty<T> Property => this;
 
     /// <inheritdoc/>

@@ -137,8 +137,8 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// any time. A write throws when the source is read-only, such as a <see cref="Computed{T}"/>.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
-    /// The property cannot be bound, because it is read-only or not a <see cref="BindableAttribute"/> property, the source follows this
-    /// property itself, the object belongs to another thread, or the current run cannot write the property.
+    /// The property cannot be bound, because it is read-only, in a record, or not a <see cref="BindableAttribute"/> property, the source
+    /// follows this property itself, the object belongs to another thread, or the current run cannot write the property.
     /// </exception>
     public void BindTo(Source<T> source) => GetProperty().Bind(Owner, source);
 
@@ -182,6 +182,12 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
         if (accessor.IsReadOnly || accessor.Property is not { } property)
         {
             throw new InvalidOperationException($"{this} cannot follow another value. Only a [Bindable] property with a setter can.");
+        }
+
+        if (property.IsInRecord)
+        {
+            throw new InvalidOperationException(
+                $"{this} cannot follow another value, because it is a property of a record. A copy of the record and == would not see this value.");
         }
 
         return property;
