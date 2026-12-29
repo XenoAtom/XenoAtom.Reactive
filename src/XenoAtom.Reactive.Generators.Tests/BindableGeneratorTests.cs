@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 
 namespace XenoAtom.Reactive.Generators.Tests;
@@ -197,6 +199,35 @@ public sealed class BindableGeneratorTests
             }
             """);
         Assert.AreEqual("0 True True 42 42 84 2 10 1 2 3", project.Run());
+    }
+
+    [TestMethod]
+    public void Property_OfTypeDynamic_NeedsNoRuntimeBinder()
+    {
+        // NativeAOT has none.
+        var project = new TestProject("""
+            public partial class C { [Bindable] public partial dynamic? X { get; set; } [Bindable] public partial List<dynamic>? Y { get; set; } }
+
+            public static class Program
+            {
+                public static string Run()
+                {
+                    var c = new C { X = 1 };
+                    object? last = null;
+                    var queue = new RunQueue();
+                    queue.Add(() => last = c.X);
+                    queue.Flush();
+                    c.X = "text";
+                    queue.Flush();
+                    c.Bind.X.SetValue((object?)c.Bind.X.GetValue() is "text" ? 2 : 3);
+                    return $"{last} {c.X as object}";
+                }
+            }
+            """);
+        Assert.AreEqual("text 2", project.Run());
+        using var reader = new PEReader(new MemoryStream(project.Emit()));
+        var metadata = reader.GetMetadataReader();
+        Assert.DoesNotContain("Microsoft.CSharp", metadata.AssemblyReferences.Select(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name)));
     }
 
     [TestMethod]
