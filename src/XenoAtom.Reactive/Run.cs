@@ -427,7 +427,11 @@ public abstract class Run : DispatcherObject, IDisposable
             return;
         }
 
-        AddLink(source, id, ref entry, hint);
+        // The last run that has read the value is another one. When it has run inside of this one, this one may have a link all the same.
+        if (context.Clock == _start || !HasReadInThisRun(source, id))
+        {
+            AddLink(source, id, ref entry, hint);
+        }
     }
 
     /// <summary>Makes this run depend on what another one has read.</summary>

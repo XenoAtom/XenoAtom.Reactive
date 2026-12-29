@@ -153,6 +153,33 @@ public sealed class RunTests
     }
 
     [TestMethod]
+    public void Value_ReadAgain_AfterARunInside_HasOneLink()
+    {
+        // The run inside is the last one that has read the value, so the value does not know where the link of the outer run is.
+        var (first, second) = (new State<int>(1), new State<int>(2));
+        var inner = new TestRun(() => _ = second.Value + first.Value);
+        var outer = new TestRun(() =>
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                _ = first.Value;
+                inner.Invalidate();
+                inner.Update();
+            }
+
+            _ = first.Value;
+        });
+        outer.Update();
+        Assert.AreEqual(2, ((ReaderList)first.Entry.Readers!).Count);
+        first.Value++;
+        Assert.IsTrue(outer.Update());
+        Assert.AreEqual(2, ((ReaderList)first.Entry.Readers!).Count);
+        outer.Dispose();
+        inner.Dispose();
+        Assert.IsNull(first.Entry.Readers);
+    }
+
+    [TestMethod]
     public void Write_AfterARead_ThrowsAndNamesBoth()
     {
         var state = new State<int>(1) { Name = "width" };
