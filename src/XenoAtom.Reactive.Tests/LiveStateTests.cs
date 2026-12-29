@@ -167,15 +167,27 @@ public sealed class LiveStateTests
         run.Update();
         Assert.AreEqual(4, shown);
 
-        // The value also comes when the loop turns for another reason, or when somebody reads it before.
+        // The value also comes when the loop turns for another reason.
         loop.FailsToWake = true;
         Assert.ThrowsExactly<FormatException>(() => level.Set(5));
         loop.Turn();
         run.Update();
         Assert.AreEqual(5, shown);
-        Assert.ThrowsExactly<FormatException>(() => level.Set(6));
-        Assert.AreEqual(6, level.Value);
-        Assert.IsTrue(run.IsInvalid);
+    });
+
+    [TestMethod]
+    public void Value_StaysTheSameUntilTheNextTurn_AfterAWakeThatHasFailed() => TestLoop.Run(static loop =>
+    {
+        // A computed value and a direct read must not differ.
+        var live = new LiveState<int>(1);
+        var twice = new Computed<int>(() => live.Value * 2);
+        Assert.AreEqual(2, twice.Value);
+        loop.FailsToWake = true;
+        Assert.ThrowsExactly<FormatException>(() => live.Set(5));
+        Assert.AreEqual((1, 2), (live.Value, twice.Value));
+        Assert.AreEqual((1, 2), (live.Value, twice.Value));
+        loop.Turn();
+        Assert.AreEqual((5, 10), (live.Value, twice.Value));
     });
 
     [TestMethod]

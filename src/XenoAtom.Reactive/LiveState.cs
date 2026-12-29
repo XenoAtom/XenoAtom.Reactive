@@ -173,7 +173,7 @@ public sealed class LiveState<T> : ReactiveValue
     {
         // Any thread can ask for the owner. One that has stopped is nobody.
         var dispatcher = OwnerDispatcher;
-        if (dispatcher is null || !_hasNext || _state == States.Published || IsPostedTo(dispatcher))
+        if (dispatcher is null || !_hasNext || _state == States.Published || (_state == States.Posted && IsPostedTo(dispatcher)))
         {
             return null;
         }
@@ -198,7 +198,7 @@ public sealed class LiveState<T> : ReactiveValue
         {
             lock (_lock)
             {
-                if (IsPostedTo(dispatcher))
+                if (_state == States.Posted && IsPostedTo(dispatcher))
                 {
                     _state = States.PostedWithoutWake;
                 }
@@ -208,8 +208,9 @@ public sealed class LiveState<T> : ReactiveValue
         }
     }
 
-    /// <summary>Under the lock: what was posted to a dispatcher that has stopped never comes.</summary>
-    private bool IsPostedTo(Dispatcher? dispatcher) => _state == States.Posted && ReferenceEquals(_posted, dispatcher);
+    /// <summary>Under the lock: gets a value indicating whether the last value comes in a turn of a dispatcher. One that has stopped has none.</summary>
+    private bool IsPostedTo(Dispatcher? dispatcher)
+        => _state is States.Posted or States.PostedWithoutWake && ReferenceEquals(_posted, dispatcher);
 
     /// <summary>Another thread may have written the value just before the first run has read it, when there was nobody to tell.</summary>
     private void PostAfterAcquisition()
@@ -231,7 +232,7 @@ public sealed class LiveState<T> : ReactiveValue
         lock (_lock)
         {
             // The host can have been started again, on another thread.
-            if (_state is not (States.Posted or States.PostedWithoutWake) || !ReferenceEquals(_posted, context.Dispatcher))
+            if (!IsPostedTo(context.Dispatcher))
             {
                 return;
             }
@@ -257,7 +258,7 @@ public sealed class LiveState<T> : ReactiveValue
         T next;
         lock (_lock)
         {
-            if (_state == States.Posted && IsPostedTo(OwnerDispatcher))
+            if (IsPostedTo(OwnerDispatcher))
             {
                 return;
             }
