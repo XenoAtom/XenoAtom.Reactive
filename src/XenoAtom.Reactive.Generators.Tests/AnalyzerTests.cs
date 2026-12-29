@@ -20,6 +20,9 @@ public sealed class AnalyzerTests
     [DataRow("public partial class C { [Bindable] public partial int X { get; set; } public int Bind; }", "XAR003", "a member 'Bind' of its own")]
     [DataRow("public partial class C { [Bindable] public partial int Bind { get; set; } }", "XAR003", "a member 'Bind' of its own")]
     [DataRow("public partial class C { [Bindable] public partial int X { get; set; } public class Bindings; }", "XAR003", "a member 'Bindings' of its own")]
+    [DataRow("public partial class C { [Bindable] public partial int __owner { get; set; } }", "XAR003", "a member '__owner' of its own")]
+    [DataRow("public partial class C { [Bindable] public partial int __bindables { get; set; } }", "XAR003", "a member '__bindables' of its own")]
+    [DataRow("public partial class C { [Bindable] public partial int X { get; set; } private int __BindableProperties; }", "XAR003", "a member '__BindableProperties' of its own")]
     [DataRow("public ref partial struct R { } public partial class C { [Bindable] public partial Span<int> X { get; set; } }", "XAR004", "the type 'Span<int>'")]
     public void Property_ThatCannotBeWritten(string source, string? id, string? message)
     {

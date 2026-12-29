@@ -11,7 +11,7 @@ internal static class BindableWriter
 {
     private const int PropertiesOfStorage = 64;
     private const string Library = "global::XenoAtom.Reactive";
-    private const string Properties = "__BindableProperties";
+    private const string Properties = Names.BindableProperties;
 
     public static string Write(EquatableArray<BindablePropertyModel> properties)
     {
@@ -75,14 +75,14 @@ internal static class BindableWriter
         writer.Line("/// <summary>The bindable properties of an object as bindings.</summary>");
         writer.Line($"public {hides}readonly struct {Names.Bindings}");
         writer.Open();
-        writer.Line($"private readonly {type.FullName} __owner;");
+        writer.Line($"private readonly {type.FullName} {Names.Owner};");
         writer.Line();
-        writer.Line($"internal {Names.Bindings}({type.FullName} owner) => __owner = owner;");
+        writer.Line($"internal {Names.Bindings}({type.FullName} owner) => {Names.Owner} = owner;");
         foreach (var property in properties)
         {
             if (property.BindingModifier is { } modifier)
             {
-                WriteBinding(modifier, property.Name, property.PropertyType, $"new(__owner, {Properties}.{Escape(property.Name)})");
+                WriteBinding(modifier, property.Name, property.PropertyType, $"new({Names.Owner}, {Properties}.{Escape(property.Name)})");
             }
         }
 
@@ -123,7 +123,7 @@ internal static class BindableWriter
         writer.Close();
     }
 
-    private static string GetStorage(int index) => index < PropertiesOfStorage ? "__bindables" : $"__bindables{index / PropertiesOfStorage + 1}";
+    private static string GetStorage(int index) => index < PropertiesOfStorage ? Names.Storage : $"{Names.Storage}{index / PropertiesOfStorage + 1}";
 
     // A name that is a keyword.
     private static string Escape(string name) => "@" + name;

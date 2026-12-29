@@ -70,7 +70,7 @@ internal sealed record BindableError(DiagnosticDescriptor Descriptor, string Fil
             return Error(TypeCannotBeBound, property.Name, property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
         }
 
-        foreach (var name in (string[])[Names.Bind, Names.Bindings])
+        foreach (var name in (string[])[Names.Bind, Names.Bindings, Names.Storage, Names.BindableProperties, Names.Owner])
         {
             if (type.Name == name || !type.GetMembers(name).IsEmpty)
             {
