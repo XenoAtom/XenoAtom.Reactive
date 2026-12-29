@@ -270,6 +270,18 @@ public sealed class BindablePropertyTests
     }
 
     [TestMethod]
+    public void Read_FromAnotherThread_ChangesNothing() => TestLoop.Run(static loop =>
+    {
+        var model = new Service();
+        var run = new TestRun(() => _ = model.Limit);
+        run.Update();
+        TestLoop.OnOtherThread(() => Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() => _ = model.Memory).Update()));
+        Assert.IsFalse(((BindableProperty<double>)model.Bind.Memory.Accessor).HasEntry(model));
+        model.Limit++;
+        Assert.IsTrue(run.Update());
+    });
+
+    [TestMethod]
     public void IsCorrected_LetsARunWriteWhatItHasRead()
     {
         var scroll = new Scroll { Offset = 50, Extent = 100 };

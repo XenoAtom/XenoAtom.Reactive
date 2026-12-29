@@ -73,6 +73,9 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     /// <summary>Gets a value indicating whether an object has more than its values. Tests use it.</summary>
     internal bool HasTable(object owner) => _storage(owner).HasTable(owner);
 
+    /// <summary>Gets a value indicating whether an object has something for the readers of this property. Tests use it.</summary>
+    internal bool HasEntry(object owner) => _storage(owner).HasEntry(owner, Id);
+
     internal bool IsBound(object owner) => _storage(owner).IsBound(owner, Id);
 
     internal void Bind(object owner, Source<T> source)

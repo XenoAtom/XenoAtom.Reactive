@@ -102,6 +102,7 @@ public struct BindableStorage : IEquatable<BindableStorage>
         else
         {
             // A property that follows another one is a dependency too: it can get another source.
+            table.ThreadOwner.Acquire(context);
             table.EnsureEntry(property.Id, property);
             run.Read(context, table.ThreadOwner, table, property.Id);
         }
@@ -173,6 +174,9 @@ public struct BindableStorage : IEquatable<BindableStorage>
 
     /// <summary>Gets a value indicating whether an object has a table, which it needs for readers and bound properties.</summary>
     internal readonly bool HasTable(object owner) => GetTable(owner) is not null;
+
+    /// <summary>Gets a value indicating whether an object has something for the readers of a property.</summary>
+    internal readonly bool HasEntry(object owner, int id) => GetTable(owner)?.HasEntry(id) == true;
 
     /// <summary>Gets a value indicating whether a property follows another one.</summary>
     internal readonly bool IsBound(object owner, int id) => GetTable(owner) is { } table && !table.GetBoundSource(id).IsEmpty;
