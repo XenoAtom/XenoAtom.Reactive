@@ -80,10 +80,12 @@ public struct BindableStorage : IEquatable<BindableStorage>
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(property);
         var context = ReactiveContext.Current;
+
+        // Before anything changes for a thread that cannot use the object.
+        (owner as DispatcherObject)?.VerifyAccess(context);
         var run = context.Tracker;
         if (run is null && GetTable(owner) is null)
         {
-            (owner as DispatcherObject)?.VerifyAccess(context);
             return value;
         }
 
@@ -195,6 +197,9 @@ public struct BindableStorage : IEquatable<BindableStorage>
     /// <returns><see langword="false"/>.</returns>
     public static bool operator !=(BindableStorage left, BindableStorage right) => false;
 
+    /// <summary>Checks that the calling thread can use the properties of an object.</summary>
+    internal readonly void VerifyAccess(object owner) => (owner as DispatcherObject ?? GetTable(owner))?.VerifyAccess(ReactiveContext.Current);
+
     /// <summary>Gets a value indicating whether an object has a table, which it needs for readers and bound properties.</summary>
     internal readonly bool HasTable(object owner) => GetTable(owner) is not null;
 
@@ -216,9 +221,9 @@ public struct BindableStorage : IEquatable<BindableStorage>
     /// </summary>
     internal void SetBoundSource(object owner, BindingAccessor property, int id, Binding source)
     {
+        VerifyAccess(owner);
         var context = ReactiveContext.Current;
         var table = GetOrCreateTable(owner);
-        table.ThreadOwner.VerifyAccess(context);
         table.EnsureEntry(id, property);
         context.Running?.VerifyWrite(context, table, id, property.IsCorrected, owner, property.Name);
         table.SetBoundSource(id, source);

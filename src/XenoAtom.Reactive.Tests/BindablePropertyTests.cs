@@ -294,6 +294,16 @@ public sealed class BindablePropertyTests
         Assert.IsFalse(((BindableProperty<double>)model.Bind.Memory.Accessor).HasEntry(model));
         model.Limit++;
         Assert.IsTrue(run.Update());
+
+        // Nobody has read this one, but it knows its dispatcher.
+        var slider = new Slider();
+        slider.TryAcquire(loop.Dispatcher!);
+        TestLoop.OnOtherThread(() =>
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() => _ = slider.Value).Update());
+            Assert.ThrowsExactly<InvalidOperationException>(() => slider.Bind.Value.BindTo(new State<double>(1)));
+        });
+        Assert.IsFalse(((BindableProperty<double>)slider.Bind.Value.Accessor).HasTable(slider));
     });
 
     [TestMethod]
