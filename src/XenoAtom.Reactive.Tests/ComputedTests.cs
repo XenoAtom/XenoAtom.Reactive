@@ -106,6 +106,23 @@ public sealed class ComputedTests
     });
 
     [TestMethod]
+    public void Exception_OfTheComparison_IsKeptLikeAValue() => WithAndWithoutLoop(static () =>
+    {
+        var state = new State<int>(1);
+        var picky = new Computed<Picky>(() => new Picky(state.Value));
+        var queue = new RunQueue();
+        var shown = 0;
+        var run = queue.Add(() => shown = picky.Value.Number);
+        queue.Flush();
+        state.Value = Picky.Bad;
+        Assert.ThrowsExactly<FormatException>(() => queue.Flush());
+        Assert.ThrowsExactly<FormatException>(() => picky.Value);
+        state.Value = 3;
+        queue.Flush();
+        Assert.AreEqual((3, false), (shown, run.IsInvalid));
+    });
+
+    [TestMethod]
     public void Function_ThatReadsItself_Throws() => WithAndWithoutLoop(static () =>
     {
         Computed<int>? first = null, second = null;

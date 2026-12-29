@@ -101,6 +101,20 @@ internal class TestLoop : DispatcherHost
     }
 }
 
+/// <summary>A number that cannot be compared with <see cref="Bad"/>.</summary>
+internal sealed class Picky(int number) : IEquatable<Picky>
+{
+    public const int Bad = -1;
+
+    public int Number => number;
+
+    public bool Equals(Picky? other) => other?.Number == Bad ? throw new FormatException() : other?.Number == number;
+
+    public override bool Equals(object? obj) => Equals(obj as Picky);
+
+    public override int GetHashCode() => number;
+}
+
 /// <summary>A run made from a function that counts, and remembers why it became invalid.</summary>
 internal sealed class TestRun(Action execute) : Run
 {

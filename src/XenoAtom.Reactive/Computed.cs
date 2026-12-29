@@ -127,13 +127,8 @@ public sealed class Computed<T> : ReactiveValue
     private void ThrowReadsItself()
         => throw new InvalidOperationException($"{Diagnostics.Describe(this)} reads itself, directly or through another computed value.");
 
-    private void SetResult(T value, ExceptionDispatchInfo? exception, bool isFirst)
+    private void SetResult(T value, ExceptionDispatchInfo? exception)
     {
-        if (!isFirst && exception is null && _exception is null && EqualityComparer<T>.Default.Equals(_value, value))
-        {
-            return;
-        }
-
         _value = value;
         _exception = exception;
 
@@ -156,14 +151,20 @@ public sealed class Computed<T> : ReactiveValue
             try
             {
                 value = compute();
+
+                // Also the comparison runs code of others. When it throws, there is no result either.
+                if (!isFirst && owner._exception is null && EqualityComparer<T>.Default.Equals(owner._value, value))
+                {
+                    return;
+                }
             }
             catch (Exception exception)
             {
-                owner.SetResult(default!, ExceptionDispatchInfo.Capture(exception), isFirst);
+                owner.SetResult(default!, ExceptionDispatchInfo.Capture(exception));
                 return;
             }
 
-            owner.SetResult(value, exception: null, isFirst);
+            owner.SetResult(value, exception: null);
         }
 
         protected override void OnInvalidated(in RunInvalidation invalidation) => invalidation.MarkReadersOf(owner);
