@@ -577,6 +577,7 @@ public abstract class Run : DispatcherObject, IDisposable
         switch (entry.Readers)
         {
             case null:
+            case Run reader when !ReferenceEquals(reader, this):
                 return false;
 
             case ReaderList list when list.Count < _cursor:
