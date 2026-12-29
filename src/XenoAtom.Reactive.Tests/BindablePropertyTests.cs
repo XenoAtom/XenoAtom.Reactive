@@ -1,0 +1,338 @@
+namespace XenoAtom.Reactive.Tests;
+
+[TestClass]
+public sealed class BindablePropertyTests
+{
+    [TestMethod]
+    public void Property_WakesOnlyWhatHasReadIt()
+    {
+        var service = new Service { Memory = 10 };
+        var (memory, limit) = (new TestRun(() => _ = service.Memory), new TestRun(() => _ = service.Bind.Limit.GetValue()));
+        memory.Update();
+        limit.Update();
+        service.Memory = 20;
+        Assert.IsTrue(memory.IsInvalid);
+        Assert.IsFalse(limit.IsInvalid);
+        Assert.AreEqual("Service.Memory", memory.Invalidations.Single());
+        service.Bind.Limit.SetValue(300);
+        Assert.IsTrue(limit.Update());
+        Assert.AreEqual(300, service.Limit);
+        service.Limit = 300;
+        Assert.IsFalse(limit.IsInvalid);
+    }
+
+    [TestMethod]
+    public void Object_HasNoTable_UntilARunReadsIt()
+    {
+        var service = new Service { Memory = 1 };
+        service.Memory += service.Limit;
+        Assert.IsFalse(HasTable(service));
+        _ = service.Bind.Memory.Peek();
+        Assert.IsFalse(HasTable(service));
+        new TestRun(() => _ = service.Memory).Update();
+        Assert.IsTrue(HasTable(service));
+
+        // Not for what the run itself has created.
+        Service? created = null;
+        new TestRun(() =>
+        {
+            created = new Service();
+            created.Memory = created.Limit;
+            created.Limit++;
+        }).Update();
+        Assert.IsFalse(HasTable(created!));
+
+        static bool HasTable(Service service) => ((BindableProperty<double>)service.Bind.Memory.Accessor).HasTable(service);
+    }
+
+    [TestMethod]
+    public void BindTo_ReadsAndWritesTheSource()
+    {
+        var service = new Service { Limit = 100 };
+        var slider = new Slider { Value = 5 };
+        var run = new TestRun(() => _ = slider.Value);
+        run.Update();
+
+        slider.Bind.Value.BindTo(service.Bind.Limit);
+        Assert.IsTrue(slider.Bind.Value.IsBound);
+        Assert.AreEqual(100, slider.Value);
+        Assert.IsTrue(run.Update());
+
+        // Each direction, and nobody copies a value.
+        service.Limit = 200;
+        Assert.IsTrue(run.IsInvalid);
+        Assert.AreEqual(200, slider.Value);
+        slider.Value = 300;
+        Assert.AreEqual(300, service.Limit);
+        run.Update();
+
+        slider.Bind.Value.Unbind();
+        Assert.IsFalse(slider.Bind.Value.IsBound);
+        Assert.AreEqual(300, slider.Value);
+        service.Limit = 400;
+        Assert.AreEqual(300, slider.Value);
+        run.Update();
+        service.Limit = 500;
+        Assert.IsFalse(run.IsInvalid);
+        slider.Value = 1;
+        Assert.IsTrue(run.IsInvalid);
+    }
+
+    [TestMethod]
+    public void BindTo_TakesAValue_AStateOrAComputedValue()
+    {
+        var slider = new Slider();
+        slider.Bind.Value.BindTo(7);
+        Assert.IsFalse(slider.Bind.Value.IsBound);
+        Assert.AreEqual(7, slider.Value);
+
+        var state = new State<double>(1);
+        slider.Bind.Value.BindTo(state);
+        slider.Value = 2;
+        Assert.AreEqual(2, state.Value);
+
+        var twice = new Computed<double>(() => state.Value * 2);
+        var run = new TestRun(() => _ = slider.Value);
+        run.Update();
+        slider.Bind.Value.BindTo(twice);
+        Assert.IsTrue(run.Update());
+        state.Value = 3;
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual(6, slider.Value);
+        Assert.Contains("Slider.Value follows Computed<Double>, which is read-only", Assert.ThrowsExactly<InvalidOperationException>(() => slider.Value = 1).Message);
+
+        // A value ends the binding.
+        slider.Bind.Value.BindTo(8);
+        Assert.AreEqual((8, false), (slider.Value, slider.Bind.Value.IsBound));
+    }
+
+    [TestMethod]
+    public void BindTo_FollowsAChain_ButNoLoop()
+    {
+        var (first, second, third) = (new Slider(), new Slider(), new Slider { Value = 9 });
+        first.Bind.Value.BindTo(second.Bind.Value);
+        second.Bind.Value.BindTo(third.Bind.Value);
+        Assert.AreEqual(9, first.Value);
+        first.Value = 10;
+        Assert.AreEqual(10, third.Value);
+        Assert.Contains("follows Slider.Value itself", Assert.ThrowsExactly<InvalidOperationException>(() => third.Bind.Value.BindTo(first.Bind.Value)).Message);
+        Assert.ThrowsExactly<InvalidOperationException>(() => third.Bind.Value.BindTo(third.Bind.Value));
+        Assert.IsFalse(third.Bind.Value.IsBound);
+        first.Bind.Value.BindTo(third.Bind.Value);
+        second.Bind.Value.Unbind();
+        third.Value = 11;
+        Assert.AreEqual((11, 10), (first.Value, second.Value));
+    }
+
+    [TestMethod]
+    public void BindTo_InARun_FollowsTheWriteRules()
+    {
+        var (slider, service) = (new Slider(), new Service());
+        Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() =>
+        {
+            _ = slider.Value;
+            slider.Bind.Value.BindTo(service.Bind.Limit);
+        }).Update());
+        Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() => slider.Bind.Value.BindTo(service.Bind.Limit)) { IsPureRun = true }.Update());
+        Assert.IsFalse(slider.Bind.Value.IsBound);
+
+        // A control that the run builds.
+        Slider? created = null;
+        new TestRun(() =>
+        {
+            created = new Slider();
+            created.Bind.Value.BindTo(service.Bind.Limit);
+            _ = created.Value;
+        }).Update();
+        service.Limit = 77;
+        Assert.AreEqual(77, created!.Value);
+    }
+
+    [TestMethod]
+    public void EmptyBinding_SaysSo()
+    {
+        Assert.IsTrue(default(Binding<int>).IsEmpty);
+        Assert.IsTrue(default(Binding).IsEmpty);
+        Assert.AreEqual("", default(Binding).ToString());
+        Assert.ThrowsExactly<InvalidOperationException>(static () => default(Binding<int>).GetValue());
+        Assert.ThrowsExactly<InvalidOperationException>(static () => default(Binding<int>).BindTo(1));
+        Assert.ThrowsExactly<ArgumentException>(static () => new Source<int>(default(Binding<int>)));
+        Assert.ThrowsExactly<InvalidOperationException>(static () => ((Binding<int>)new State<int>(1)).BindTo(1));
+        Assert.IsTrue(default(Source<int>).IsConstant);
+    }
+
+    [TestMethod]
+    public void Bindings_AreEqual_ForTheSamePropertyOfTheSameObject()
+    {
+        var (first, second) = (new Service(), new Service());
+        Assert.AreEqual(first.Bind.Limit, first.Bind.Limit);
+        Assert.AreEqual(first.Bind.Limit.GetHashCode(), first.Bind.Limit.GetHashCode());
+        Assert.IsTrue(first.Bind.Limit != second.Bind.Limit);
+        Assert.IsTrue((Binding)first.Bind.Limit != first.Bind.Memory);
+        Assert.AreEqual("Service.Limit", first.Bind.Limit.ToString());
+    }
+
+    [TestMethod]
+    public void Objects_ThatAreEqual_HaveTheirOwnReaders()
+    {
+        var (first, second) = (new AlwaysEqual { Value = 1 }, new AlwaysEqual { Value = 2 });
+        Assert.AreEqual(first, second);
+        var sum = 0;
+        var both = new TestRun(() => sum = first.Value + second.Value);
+        var last = new TestRun(() => _ = second.Value);
+        both.Update();
+        last.Update();
+        first.Value = 10;
+        Assert.IsTrue(both.Update());
+        Assert.IsFalse(last.IsInvalid);
+        second.Value = 20;
+        Assert.IsTrue(both.Update());
+        Assert.AreEqual(30, sum);
+
+        // One of them goes, and the other one still wakes its readers.
+        both.Dispose();
+        Assert.IsTrue(last.Update());
+        second.Value = 21;
+        Assert.IsTrue(last.IsInvalid);
+        Assert.AreNotEqual(first.Bind.Value, second.Bind.Value);
+    }
+
+    [TestMethod]
+    public void Record_ComparesItsProperties_AndACopyHasItsOwnReaders()
+    {
+        var first = new Point("A") { X = 1 };
+        var second = new Point("A") { X = 1 };
+        var run = new TestRun(() => _ = first.X);
+        run.Update();
+        Assert.AreEqual(first, second);
+        Assert.AreEqual(first.GetHashCode(), second.GetHashCode());
+
+        var copy = first with { X = 5 };
+        Assert.IsFalse(run.IsInvalid);
+        Assert.AreEqual((1, 5), (first.X, copy.X));
+        var copyRun = new TestRun(() => _ = copy.X);
+        copyRun.Update();
+        first.X = 2;
+        Assert.IsTrue(run.IsInvalid);
+        Assert.IsFalse(copyRun.IsInvalid);
+        copy.X = 6;
+        Assert.IsTrue(copyRun.IsInvalid);
+
+        // Nobody has read the copy, so a function that only reads can make one.
+        Assert.AreEqual(9, new Computed<int>(() => (first with { X = 9 }).X).Value);
+        TestLoop.Run(_ =>
+        {
+            Assert.IsTrue(run.Update());
+            var other = first with { };
+            TestLoop.OnOtherThread(() => other.X = 3);
+            Assert.AreEqual(3, other.X);
+        });
+    }
+
+    [TestMethod]
+    public void Object_BelongsToTheDispatcher_WithAndWithoutABaseClass()
+    {
+        var (model, control) = (new Service(), new Slider());
+        TestLoop.Run(loop =>
+        {
+            TestLoop.OnOtherThread(() =>
+            {
+                model.Limit = 1;
+                control.Value = 1;
+            });
+            var run = new TestRun(() => _ = model.Limit + control.Value);
+            run.Update();
+            model.Limit++;
+            control.Value++;
+            TestLoop.OnOtherThread(() =>
+            {
+                Assert.Contains("cannot use Service", Assert.ThrowsExactly<InvalidOperationException>(() => _ = model.Limit).Message);
+                Assert.ThrowsExactly<InvalidOperationException>(() => model.Limit = 3);
+                Assert.ThrowsExactly<InvalidOperationException>(() => _ = control.Value);
+                Assert.ThrowsExactly<InvalidOperationException>(() => control.Value = 3);
+                Assert.ThrowsExactly<InvalidOperationException>(() => control.Bind.Value.BindTo(3));
+            });
+            Assert.AreSame(loop.Dispatcher, control.Dispatcher);
+        });
+        TestLoop.OnOtherThread(() =>
+        {
+            model.Limit = 4;
+            control.Value = 4;
+        });
+        Assert.AreEqual((4, 4), (model.Limit, control.Value));
+    }
+
+    [TestMethod]
+    public void IsCorrected_LetsARunWriteWhatItHasRead()
+    {
+        var scroll = new Scroll { Offset = 50, Extent = 100 };
+        var run = new TestRun(() => scroll.Offset = Math.Clamp(scroll.Offset, 0, scroll.Extent));
+        run.Update();
+        scroll.Extent = 20;
+        run.Update();
+        Assert.AreEqual(20, scroll.Offset);
+        Assert.IsTrue(run.IsInvalid);
+        run.Update();
+        Assert.IsFalse(run.IsInvalid);
+        var exception = Assert.ThrowsExactly<InvalidOperationException>(() => new TestRun(() => scroll.Extent = scroll.Extent + 1).Update());
+        Assert.StartsWith("Scroll.Extent is written in TestRun, which has read it before.", exception.Message);
+    }
+
+    [TestMethod]
+    public void DerivedClass_AndBaseClass_DoNotMixTheirProperties()
+    {
+        var circle = new Circle { Width = 1, Radius = 2 };
+        var (width, radius) = (new TestRun(() => _ = circle.Width), new TestRun(() => _ = circle.Radius));
+        width.Update();
+        radius.Update();
+        circle.Bind.Width.SetValue(5);
+        Assert.IsTrue(width.IsInvalid);
+        Assert.IsFalse(radius.IsInvalid);
+        Assert.AreEqual(((Shape)circle).Bind.Width, circle.Bind.Width);
+        circle.Radius = 3;
+        Assert.IsTrue(radius.IsInvalid);
+    }
+}
+
+public sealed partial class Service
+{
+    [Bindable] public partial double Memory { get; set; }
+
+    [Bindable] public partial double Limit { get; set; } = 256;
+}
+
+public sealed partial class Slider : DispatcherObject
+{
+    [Bindable] public partial double Value { get; set; }
+}
+
+public sealed partial class Scroll
+{
+    [Bindable(IsCorrected = true)] public partial int Offset { get; set; }
+
+    [Bindable] public partial int Extent { get; set; }
+}
+
+public partial class Shape
+{
+    [Bindable] public partial int Width { get; set; }
+}
+
+public sealed partial class Circle : Shape
+{
+    [Bindable] public partial int Radius { get; set; }
+}
+
+public sealed partial record Point(string Name)
+{
+    [Bindable] public partial int X { get; set; }
+}
+
+public sealed partial class AlwaysEqual : DispatcherObject
+{
+    [Bindable] public partial int Value { get; set; }
+
+    public override bool Equals(object? obj) => obj is AlwaysEqual;
+
+    public override int GetHashCode() => 1;
+}

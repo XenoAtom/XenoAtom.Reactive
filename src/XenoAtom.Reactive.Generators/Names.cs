@@ -1,0 +1,48 @@
+using Microsoft.CodeAnalysis;
+
+namespace XenoAtom.Reactive.Generators;
+
+/// <summary>The names of the library that the generator and the analyzers know, and small questions about symbols.</summary>
+internal static class Names
+{
+    public const string Namespace = "XenoAtom.Reactive";
+    public const string BindableAttribute = Namespace + ".BindableAttribute";
+    public const string IsCorrected = "IsCorrected";
+
+    /// <summary>The members that the generator adds to a class.</summary>
+    public const string Bind = "Bind";
+    public const string Bindings = "Bindings";
+
+    public static AttributeData? GetBindableAttribute(ISymbol symbol)
+    {
+        foreach (var attribute in symbol.GetAttributes())
+        {
+            if (IsFromLibrary(attribute.AttributeClass, "BindableAttribute"))
+            {
+                return attribute;
+            }
+        }
+
+        return null;
+    }
+
+    public static bool IsBindable(IPropertySymbol property) => GetBindableAttribute(property) is not null;
+
+    /// <summary>Gets a value indicating whether a type is one of the library, such as <c>State</c>, whatever its type arguments are.</summary>
+    public static bool IsFromLibrary(ITypeSymbol? type, string name)
+        => type is not null && type.Name == name && type.ContainingNamespace is { Name: "Reactive", ContainingNamespace: { Name: "XenoAtom", ContainingNamespace.IsGlobalNamespace: true } };
+
+    /// <summary>Gets a value indicating whether a type is a class of the library or derives from it.</summary>
+    public static bool IsOrDerivesFrom(ITypeSymbol? type, string name)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (IsFromLibrary(current, name))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

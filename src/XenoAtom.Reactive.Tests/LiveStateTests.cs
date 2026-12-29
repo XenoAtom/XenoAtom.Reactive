@@ -1,0 +1,145 @@
+namespace XenoAtom.Reactive.Tests;
+
+[TestClass]
+public sealed class LiveStateTests
+{
+    [TestMethod]
+    public void Set_WakesTheLoopOnce_UntilTheValueIsReadAgain() => TestLoop.Run(static loop =>
+    {
+        var level = new LiveState<int>(0);
+        var shown = -1;
+        var run = new TestRun(() => shown = level.Value);
+        run.Update();
+        TestLoop.OnOtherThread(() =>
+        {
+            for (var i = 1; i <= 1_000; i++)
+            {
+                level.Set(i);
+            }
+        });
+        Assert.AreEqual(1, loop.Wakes);
+
+        // Nothing changes in the middle of a turn.
+        Assert.AreEqual(0, level.Value);
+        Assert.IsFalse(run.IsInvalid);
+        loop.Turn();
+        Assert.IsTrue(run.IsInvalid);
+
+        // The run gets what is there when it runs, and nobody was woken for it again.
+        TestLoop.OnOtherThread(() => level.Set(2_000));
+        Assert.AreEqual(1, loop.Wakes);
+        run.Update();
+        Assert.AreEqual(2_000, shown);
+
+        TestLoop.OnOtherThread(() => level.Set(3));
+        Assert.AreEqual(2, loop.Wakes);
+        loop.Turn();
+        run.Update();
+        Assert.AreEqual(3, shown);
+
+        // An equal value wakes the loop, and then nothing runs.
+        level.Set(3);
+        loop.Turn();
+        Assert.IsFalse(run.IsInvalid);
+    });
+
+    [TestMethod]
+    public void Set_WithoutADispatcher_IsThereAtTheNextRead()
+    {
+        var level = new LiveState<int>(1);
+        Assert.AreEqual(1, level.Value);
+        TestLoop.OnOtherThread(() => level.Set(2));
+        Assert.AreEqual(2, level.Peek());
+        var run = new TestRun(() => _ = level.Value);
+        run.Update();
+        level.Set(3);
+        Assert.AreEqual(3, level.Value);
+        Assert.IsTrue(run.IsInvalid);
+        Assert.AreEqual("3", level.ToString());
+    }
+
+    [TestMethod]
+    public void Set_BeforeTheFirstRead_AndAfterTheStop()
+    {
+        var level = new LiveState<int>(1);
+        level.Set(2);
+        TestLoop.Run(loop =>
+        {
+            var run = new TestRun(() => _ = level.Value);
+            run.Update();
+            Assert.AreEqual(2, level.Value);
+            Assert.AreEqual(0, loop.Wakes);
+            level.Set(3);
+            Assert.AreEqual(1, loop.Wakes);
+        });
+
+        // The post has never run. The next app is not told about it, and gets the value.
+        level.Set(4);
+        TestLoop.OnOtherThread(() => TestLoop.Run(loop =>
+        {
+            var shown = 0;
+            var run = new TestRun(() => shown = level.Value);
+            run.Update();
+            Assert.AreEqual(4, shown);
+            level.Set(5);
+            Assert.AreEqual(1, loop.Wakes);
+            loop.Turn();
+            run.Update();
+            Assert.AreEqual(5, shown);
+        }));
+    }
+
+    [TestMethod]
+    public void Source_FollowsTheValue() => TestLoop.Run(static loop =>
+    {
+        var level = new LiveState<double>(1);
+        var slider = new Slider();
+        slider.Bind.Value.BindTo(level);
+        var run = new TestRun(() => _ = slider.Value);
+        run.Update();
+        TestLoop.OnOtherThread(() => level.Set(2));
+        loop.Turn();
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual(2, slider.Value);
+        Assert.ThrowsExactly<InvalidOperationException>(() => slider.Value = 3);
+    });
+
+    [TestMethod]
+    public void LastValue_IsAlwaysShown_WithManyWriters()
+    {
+        const int writers = 3, writes = 20_000;
+        var loop = new TestLoop();
+        var value = new LiveState<int>(0);
+        var written = 0;
+        var shown = 0;
+        var queue = new RunQueue(static () => { });
+        loop.Start();
+        queue.Add(() => shown = value.Value);
+        queue.Flush();
+        var threads = Enumerable.Range(0, writers).Select(_ => new Thread(() =>
+        {
+            for (var i = 0; i < writes; i++)
+            {
+                value.Set(Interlocked.Increment(ref written));
+            }
+        })).ToArray();
+        Array.ForEach(threads, static thread => thread.Start());
+        loop.TurnUntil(() =>
+        {
+            queue.Flush();
+            return threads.All(static thread => !thread.IsAlive);
+        });
+
+        // The last write of all: when it is not shown, the loop was not woken for it.
+        loop.Turn();
+        queue.Flush();
+        TestLoop.OnOtherThread(() => value.Set(-1));
+        loop.TurnUntil(() =>
+        {
+            queue.Flush();
+            return shown == -1;
+        });
+        loop.Stop();
+        Assert.AreEqual(writers * writes, written);
+    }
+}

@@ -1,0 +1,214 @@
+using Microsoft.CodeAnalysis;
+
+namespace XenoAtom.Reactive.Generators.Tests;
+
+[TestClass]
+public sealed class BindableGeneratorTests
+{
+    /// <summary>Classes whose code must compile without a warning.</summary>
+    public static IEnumerable<object[]> ClassesThatCompile =>
+    [
+        ["simple", "public sealed partial class C { [Bindable] public partial int X { get; set; } }"],
+        ["namespaces with keywords", "namespace A.@event { public sealed partial class @class { [Bindable] public partial int @int { get; set; } } }"],
+        ["initializer", "public partial class C { [Bindable] public partial string Text { get; set; } = \"\"; [Bindable] public partial List<int?>? List { get; set; } }"],
+        ["set in constructor", "public partial class C { public C(string text) => Text = text; [Bindable] public partial string Text { get; set; } }"],
+        ["required", "public partial class C { [Bindable] public required partial string Text { get; set; } }"],
+        ["tuple, dynamic and arrays", "public partial class C { [Bindable] public partial (int A, string? B)[] X { get; set; } = []; [Bindable] public partial dynamic? Y { get; set; } }"],
+        ["generic", "public partial class C<T, U> where T : class, new() where U : struct { [Bindable] public partial T? X { get; set; } [Bindable] public partial U Y { get; set; } }"],
+        ["nested in a generic type", "public partial class Outer<T> { public partial class Child { [Bindable] public partial T Item { get; set; } = default!; } }"],
+        ["generic, nested in a generic type", "public partial class Outer<T> where T : class { public partial class Child<U> where U : IComparable<U> { [Bindable] public partial U Item { get; set; } = default!; [Bindable] public partial T? Other { get; set; } } }"],
+        ["nested in other kinds of types", "public partial interface I<T> { public partial struct S { internal partial record struct R { public partial record class D { public static partial class E { public partial class C { [Bindable] public partial int X { get; set; } } } } } } }"],
+        ["private nested type", "public partial class C { private enum Kind { A } [Bindable] private partial Kind Value { get; set; } public int M() => (int)Value; }"],
+        ["protected nested type", "public partial class C { protected class Part; [Bindable] protected partial Part? Value { get; set; } }"],
+        ["internal type", "internal enum Kind { A } public partial class C { [Bindable] internal partial Kind Value { get; set; } }"],
+        ["type of a private class", "public partial class Outer { private enum Kind { A } private partial class C { [Bindable] public partial Kind Value { get; set; } } }"],
+        ["all accessibilities", "public partial class C { [Bindable] private partial int A { get; set; } [Bindable] protected partial int B { get; set; } [Bindable] internal partial int C1 { get; set; } [Bindable] protected internal partial int D { get; set; } [Bindable] private protected partial int E { get; set; } }"],
+        ["accessibilities of accessors", "public partial class C { [Bindable] public partial int A { get; private set; } [Bindable] public partial int B { get; protected set; } [Bindable] public partial int C1 { private get; set; } [Bindable] protected internal partial int D { get; private protected set; } }"],
+        ["init", "public partial class C { [Bindable] public partial int A { get; init; } [Bindable] public partial int B { get; private init; } }"],
+        ["virtual and override", "public partial class A { [Bindable] public virtual partial int X { get; set; } } public partial class B : A { [Bindable] public sealed override partial int X { get; set; } }"],
+        ["hides", "public partial class A { [Bindable] public partial int X { get; set; } } public partial class B : A { [Bindable] public new partial string? X { get; set; } }"],
+        ["base classes", "public abstract partial class A<T> { [Bindable] public partial T? X { get; set; } [Bindable] protected partial int P { get; set; } } public class B : A<int[]>; public partial class C : B { [Bindable] public partial int Y { get; set; } }"],
+        ["derived class inside its base class", "public partial class A { [Bindable] public partial int X { get; set; } public sealed partial class B : A { [Bindable] public partial int Y { get; set; } } }"],
+        ["base class with a property Bind", "public class A { public int Bind => 1; } public partial class B : A { [Bindable] public partial int X { get; set; } }"],
+        ["record", "public partial record R(string Name) { [Bindable] public partial int X { get; set; } } public sealed partial record S(string Name, int Y) : R(Name) { [Bindable] public partial int Z { get; set; } }"],
+        ["dispatcher object", "public partial class C : DispatcherObject { [Bindable] public partial int X { get; set; } }"],
+        ["obsolete", "public partial class C { [Bindable, Obsolete] public partial int X { get; set; } }"],
+        ["names that the generator uses", "public partial class C { [Bindable] public partial int Owner { get; set; } [Bindable] public partial int owner { get; set; } [Bindable] public partial int _owner { get; set; } [Bindable] public partial int value { get; set; } [Bindable] public partial int Binding { get; set; } }"],
+        ["without nullable types", "#nullable disable\npublic partial class C { [Bindable] public partial string X { get; set; } }"],
+        ["documented", "/// <summary>A class.</summary>\npublic partial class C { /// <summary>A property.</summary>\n[Bindable] public partial int X { get; set; } }"],
+        ["primary constructor", "public partial class C(int x) { [Bindable] public partial int X { get; set; } = x; }"],
+        ["attribute with its full name", "public partial class C { [XenoAtom.Reactive.BindableAttribute(IsCorrected = true)] public partial int X { get; set; } }"],
+    ];
+
+    [TestMethod]
+    [DynamicData(nameof(ClassesThatCompile))]
+    public void Class_Compiles(string _, string source) => new TestProject(source).Emit();
+
+    [TestMethod]
+    public void Class_HasNoOtherMembersThanBind()
+    {
+        var project = new TestProject("public sealed partial class C { [Bindable] public partial int X { get; set; } }");
+        const string expected = """
+            // <auto-generated/>
+            #nullable enable
+            #pragma warning disable CS0108, CS0109, CS0612, CS0618 // hides or does not hide an inherited member, is obsolete
+
+            partial class C
+            {
+                [global::System.Diagnostics.DebuggerBrowsable(global::System.Diagnostics.DebuggerBrowsableState.Never)]
+                private global::XenoAtom.Reactive.BindableStorage __bindables = global::XenoAtom.Reactive.BindableStorage.Create();
+
+                public partial int @X
+                {
+                    get => this.__bindables.TryRead(this, 0) ? field : this.__bindables.Read(this, field, __BindableProperties.@X);
+                    set => this.__bindables.Write(this, 0, ref field, value);
+                }
+
+                /// <summary>Gets the bindable properties of this object as bindings.</summary>
+                public Bindings Bind => new(this);
+
+                /// <summary>The bindable properties of an object as bindings.</summary>
+                public readonly struct Bindings
+                {
+                    private readonly global::C __owner;
+
+                    internal Bindings(global::C owner) => __owner = owner;
+
+                    /// <summary>Gets the binding of the property <c>X</c>.</summary>
+                    public global::XenoAtom.Reactive.Binding<int> @X => new(__owner, __BindableProperties.@X);
+                }
+
+                private static class __BindableProperties
+                {
+                    private static readonly global::XenoAtom.Reactive.BindableStorageGetter __bindables = static owner => ref ((global::C)owner).__bindables;
+
+                    public static readonly global::XenoAtom.Reactive.BindableProperty<int> @X = new("X", 0, __bindables, static owner => ((global::C)owner).@X, static (owner, value) => ((global::C)owner).@X = value, isCorrected: false);
+                }
+            }
+
+            """;
+        Assert.AreEqual(expected.ReplaceLineEndings("\n"), project.Generated.Single());
+    }
+
+    [TestMethod]
+    public void Property_ThatStaysNull_IsAWarningOfTheCompiler()
+    {
+        // As for any property that is not null and gets no value.
+        const string source = "public partial class C { [Bindable] public partial string X { get; set; } }";
+        Assert.StartsWith("CS9264", new TestProject(source).GetProblems().Single());
+        Assert.IsEmpty(new TestProject($"#nullable enable annotations\n#nullable disable warnings\n{source}").GetProblems());
+    }
+
+    [TestMethod]
+    public void Binding_IsReadOnly_WhenTheSetterIsNotForEverybody()
+    {
+        var project = new TestProject("""
+            public partial class C
+            {
+                [Bindable] public partial int A { get; set; }
+                [Bindable] public partial int B { get; private set; } = 2;
+                [Bindable] public partial int D { get; init; }
+            }
+
+            public static class Program
+            {
+                public static string Run()
+                {
+                    var c = new C { D = 3 };
+                    c.Bind.A.SetValue(1);
+                    return $"{c.Bind.A.IsReadOnly} {c.Bind.B.IsReadOnly} {c.Bind.D.IsReadOnly} {c.A + c.Bind.B.GetValue() + c.Bind.D.GetValue()}";
+                }
+            }
+            """);
+        Assert.AreEqual("False True True 6", project.Run());
+    }
+
+    [TestMethod]
+    public void BaseClass_CanGetPropertiesInAnotherAssembly()
+    {
+        // The derived class was compiled with the first version of its base class, and runs with the second one.
+        const string first = "public partial class Shape { [Bindable] public partial int Width { get; set; } [Bindable] internal partial int Hidden { get; set; } }";
+        const string second = "public partial class Shape { [Bindable] public partial string? Name { get; set; } [Bindable] public partial int Width { get; set; } [Bindable] public partial int Height { get; set; } [Bindable] internal partial int Hidden { get; set; } }";
+        var oldBase = new TestProject(first, name: "Shapes");
+        var newBase = new TestProject(second, name: "Shapes");
+        var app = new TestProject("""
+            public sealed partial class Circle : Shape { [Bindable] public partial int Radius { get; set; } }
+
+            public static class Program
+            {
+                public static string Run()
+                {
+                    var circle = new Circle { Width = 1, Radius = 2 };
+                    var (width, radius) = (0, 0);
+                    var queue = new RunQueue();
+                    queue.Add(() => { _ = circle.Width; width++; });
+                    queue.Add(() => { _ = circle.Bind.Radius.GetValue(); radius++; });
+                    queue.Flush();
+                    circle.Bind.Width.SetValue(5);
+                    queue.Flush();
+                    circle.Radius = 6;
+                    circle.Radius = 7;
+                    queue.Flush();
+                    return $"{circle.Width} {circle.Radius} {width} {radius}";
+                }
+            }
+            """, oldBase);
+        Assert.AreEqual("5 7 2 2", app.Run(oldBase));
+        Assert.AreEqual("5 7 2 2", app.Run(newBase));
+    }
+
+    [TestMethod]
+    public void Class_CanHaveMoreThan64Properties()
+    {
+        var properties = string.Join("\n", Enumerable.Range(0, 130).Select(static i => $"[Bindable] public partial int P{i} {{ get; set; }}"));
+        var reads = string.Join("\n", Enumerable.Range(0, 130).Select(static i => $"queue.Add(() => sum += c.P{i});"));
+        var project = new TestProject($$"""
+            public sealed partial class C { {{properties}} }
+
+            public static class Program
+            {
+                public static string Run()
+                {
+                    var c = new C();
+                    var sum = 0;
+                    var queue = new RunQueue();
+                    {{reads}}
+                    queue.Flush();
+                    c.P0 = 1;
+                    c.P63 = 10;
+                    c.P64 = 100;
+                    c.P129 = 1000;
+                    queue.Flush();
+                    return sum.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+            """);
+        Assert.AreEqual("1111", project.Run());
+    }
+
+    [TestMethod]
+    public void Change_WritesOnlyTheFileOfItsClass()
+    {
+        const string source = "public partial class A { [Bindable] public partial int X { get; set; } } public partial class B { [Bindable] public partial int Y { get; set; } public void M() { } }";
+        var project = new TestProject(source);
+
+        // Another method, and more text before the classes: all is the same for the generator.
+        var results = RunAgain(project, "// A comment.\n" + source.Replace("M() { }", "M() { Y++; }"));
+        Assert.IsTrue(results.TrackedSteps[BindableGenerator.PropertiesStep].All(IsUnchanged));
+        Assert.IsTrue(results.TrackedSteps[BindableGenerator.TypesStep].All(IsUnchanged));
+        Assert.IsTrue(results.TrackedOutputSteps.SelectMany(static step => step.Value).All(IsUnchanged));
+
+        // A property of one class.
+        results = RunAgain(project, source.Replace("int Y", "string? Y"));
+        Assert.HasCount(1, results.TrackedOutputSteps.SelectMany(static step => step.Value).Where(static step => !IsUnchanged(step)).ToArray());
+
+        static bool IsUnchanged(IncrementalGeneratorRunStep step)
+            => step.Outputs.All(static output => output.Reason is IncrementalStepRunReason.Unchanged or IncrementalStepRunReason.Cached);
+
+        static GeneratorRunResult RunAgain(TestProject project, string source)
+            => project.Driver
+                .RunGenerators(project.Compilation.ReplaceSyntaxTree(project.Compilation.SyntaxTrees[0], TestProject.Parse(source)))
+                .GetRunResult()
+                .Results[0];
+    }
+}

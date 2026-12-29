@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <!-- For the unions. -->
+    <!-- For the unions. The tests of the generator compile with C# 14. -->
     <LangVersion>15.0</LangVersion>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
@@ -14,5 +14,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\XenoAtom.Reactive\XenoAtom.Reactive.csproj" />
+    <ProjectReference Include="..\XenoAtom.Reactive.Generators\XenoAtom.Reactive.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

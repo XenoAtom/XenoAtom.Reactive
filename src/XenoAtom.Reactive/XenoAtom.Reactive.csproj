@@ -10,6 +10,12 @@
     <PackageTags>reactive;signals;binding;state;computed;dispatcher;source-generator;ui;nativeaot</PackageTags>
   </PropertyGroup>
 
+  <!-- The package contains the generator: an app gets both with one reference. -->
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Reactive.Generators\XenoAtom.Reactive.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <None Include="..\XenoAtom.Reactive.Generators\bin\$(Configuration)\netstandard2.0\XenoAtom.Reactive.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="XenoAtom.Reactive.Tests" />
   </ItemGroup>
