@@ -321,6 +321,23 @@ public sealed class AsyncStateTests
         AsyncValue<FormatException> exception = new FormatException();
         Assert.IsNull(exception.Error);
         Assert.IsTrue(exception.TryGetValue(out _));
+
+        // A type that an exception or Loading has too.
+        Assert.IsTrue(new AsyncState<object>(static _ => throw new FormatException()).Value.Error is FormatException);
+        Assert.IsFalse(new AsyncState<object>(static _ => throw new FormatException()).Value.TryGetValue(out _));
+        var wait = new AsyncState<object>(static _ => new TaskCompletionSource<object>().Task).Value;
+        Assert.IsTrue(wait.IsLoading);
+        Assert.IsFalse(wait.TryGetValue(out _));
+        var returned = new AsyncState<object>(static _ => Task.FromResult<object>(new FormatException())).Value;
+        Assert.IsNull(returned.Error);
+        Assert.IsTrue(returned.TryGetValue(out _));
+        Assert.AreNotEqual(new AsyncValue<object>(Loading.Instance), new AsyncValue<object>((object)Loading.Instance));
+
+        // Nothing is a result too.
+        var nothing = new AsyncState<string?>(static _ => Task.FromResult<string?>(null)).Value;
+        Assert.IsTrue(nothing.TryGetValue(out var text));
+        Assert.IsNull(text);
+        Assert.IsFalse(default(AsyncValue<string?>).TryGetValue(out _));
         Assert.AreEqual("Loading", Loading.Instance.ToString());
     }
 
