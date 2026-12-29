@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Library.props" />
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Description>Reactive values, bindable properties and a dispatcher for .NET user interfaces: a change wakes only what has read it, without allocations and ready for NativeAOT.</Description>
+    <PackageTags>reactive;signals;binding;state;computed;dispatcher;source-generator;ui;nativeaot</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="XenoAtom.Reactive.Tests" />
+  </ItemGroup>
+</Project>
