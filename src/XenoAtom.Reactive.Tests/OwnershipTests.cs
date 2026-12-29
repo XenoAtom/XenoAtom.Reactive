@@ -115,6 +115,8 @@ public sealed partial class OwnershipTests
 
         void Ask() => TestLoop.OnOtherThread(() =>
         {
+            Assert.IsFalse(twice!.CheckAccess());
+            Assert.AreSame(loop.Dispatcher, twice.Dispatcher);
             var exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = twice!.Peek());
             Assert.Contains("belongs to the dispatcher of another thread", exception.Message);
             exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = twice!.Value);

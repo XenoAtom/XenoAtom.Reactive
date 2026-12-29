@@ -140,6 +140,8 @@ public sealed class Computed<T> : ReactiveValue
     {
         private bool _hasRun;
 
+        protected override ReactiveValue Value => owner;
+
         public override string ToString()
             => owner.Name is null ? $"{Diagnostics.Describe(owner)} of {Diagnostics.Describe(compute)}" : Diagnostics.Describe(owner);
 
@@ -188,6 +190,9 @@ internal abstract class ComputedRun() : Run(isConnected: false)
 
     public sealed override bool IsPure => true;
 
+    /// <summary>Gets the value that this run computes.</summary>
+    protected abstract ReactiveValue Value { get; }
+
     public void Connect(bool isConnected) => SetConnected(isConnected);
 
     /// <summary>Computes the value again when one of its inputs is another one.</summary>
@@ -213,6 +218,9 @@ internal abstract class ComputedRun() : Run(isConnected: false)
         {
             return true;
         }
+
+        // From here on the function belongs to the dispatcher with its inputs, also when no run reads the value.
+        Value.Acquire(context);
 
         // After the start of a dispatcher a value that was valid can turn out not to be: its other readers do not know it yet.
         var wasValid = IsConnected && !IsInvalid;
