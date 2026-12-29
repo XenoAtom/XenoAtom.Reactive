@@ -61,6 +61,7 @@ slider.Value(service.Bind.Limit);
 - When the setter is `init` or less accessible than the property, the binding is read-only.
 - A property that is not public has a binding for its own assembly. It has none when its type is private or protected.
 - A copy of a record, as in `service with { Limit = 1 }`, has its own readers. The copy reads the values of the original without recording it in a run.
+- An `override` of a bindable property has the value, the binding and the `IsCorrected` of the property in the base class.
 
 `[Bindable(IsCorrected = true)]` lets a run write the property after it has read it, see [write rules](runs.md#write-rules).
 
@@ -72,7 +73,7 @@ Two objects are never mixed up, also when their class overrides `Equals`.
 | :--- | :--- | :--- |
 | `XAR001` | Error | The type of a bindable property must be partial |
 | `XAR002` | Error | A bindable property must be partial, with a getter and a setter |
-| `XAR003` | Error | The names `Bind` and `Bindings` are reserved for the generator |
+| `XAR003` | Error | The names `Bind`, `Bindings`, `__bindables`, `__BindableProperties` and `__owner` are reserved for the generator |
 | `XAR004` | Error | The type of the property cannot be the type argument of a binding, such as `Span<T>` |
 | `XAR005` | Error | A bindable property must be in a class, and not in a struct |
 | `XAR101` | Warning | A computed value reads nothing that can change |

@@ -30,6 +30,8 @@ public sealed class BindableGeneratorTests
         ["accessibilities of accessors", "public partial class C { [Bindable] public partial int A { get; private set; } [Bindable] public partial int B { get; protected set; } [Bindable] public partial int C1 { private get; set; } [Bindable] protected internal partial int D { get; private protected set; } }"],
         ["init", "public partial class C { [Bindable] public partial int A { get; init; } [Bindable] public partial int B { get; private init; } }"],
         ["virtual and override", "public partial class A { [Bindable] public virtual partial int X { get; set; } } public partial class B : A { [Bindable] public sealed override partial int X { get; set; } }"],
+        ["override of a protected or init property", "public partial class A { [Bindable] protected virtual partial int X { get; set; } [Bindable] public virtual partial string? Y { get; init; } } public partial class B : A { [Bindable] protected override partial int X { get; set; } [Bindable] public override partial string? Y { get; init; } [Bindable] public partial int Z { get; set; } }"],
+        ["override of an abstract property", "public abstract class A { public abstract int X { get; set; } } public partial class B : A { [Bindable] public override partial int X { get; set; } }"],
         ["hides", "public partial class A { [Bindable] public partial int X { get; set; } } public partial class B : A { [Bindable] public new partial string? X { get; set; } }"],
         ["base classes", "public abstract partial class A<T> { [Bindable] public partial T? X { get; set; } [Bindable] protected partial int P { get; set; } } public class B : A<int[]>; public partial class C : B { [Bindable] public partial int Y { get; set; } }"],
         ["derived class inside its base class", "public partial class A { [Bindable] public partial int X { get; set; } public sealed partial class B : A { [Bindable] public partial int Y { get; set; } } }"],
@@ -159,6 +161,42 @@ public sealed class BindableGeneratorTests
             """, oldBase);
         Assert.AreEqual("5 7 2 2", app.Run(oldBase));
         Assert.AreEqual("5 7 2 2", app.Run(newBase));
+    }
+
+    [TestMethod]
+    public void Override_HasTheValueAndTheBindingOfItsBaseClass()
+    {
+        // Each class has a storage of its own, so with a second value the binding of the base class would not be the one of the property.
+        var project = new TestProject("""
+            public partial class A { [Bindable] public virtual partial int X { get; set; } [Bindable] public partial int Y { get; set; } }
+            public class B : A { public override int X { get => base.X; set => base.X = Math.Max(0, value); } }
+            public sealed partial class C : B { [Bindable] public partial int Z { get; set; } [Bindable] public override partial int X { get; set; } }
+
+            public static class Program
+            {
+                public static string Run()
+                {
+                    var c = new C { X = -1, Y = 2, Z = 3 };
+                    var a = (A)c;
+                    var result = $"{c.X} {a.Bind.X == c.Bind.X} ";
+                    var source = new State<int>(42);
+                    a.Bind.X.BindTo(source);
+                    var sum = 0;
+                    var queue = new RunQueue();
+                    queue.Add(() => sum = a.X + c.Bind.X.GetValue());
+                    queue.Flush();
+                    result += $"{c.Bind.X.IsBound} {a.X} {a.Bind.X.GetValue()} {sum} ";
+                    source.Value = 1;
+                    queue.Flush();
+                    result += $"{sum} ";
+                    c.Bind.X.Unbind();
+                    c.X = 5;
+                    queue.Flush();
+                    return $"{result}{sum} {source.Value} {c.Y} {c.Z}";
+                }
+            }
+            """);
+        Assert.AreEqual("0 True True 42 42 84 2 10 1 2 3", project.Run());
     }
 
     [TestMethod]

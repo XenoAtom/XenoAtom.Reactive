@@ -33,20 +33,31 @@ internal static class BindableWriter
             writer.Open();
         }
 
-        for (var i = 0; i < properties.Count; i += PropertiesOfStorage)
+        // The others have their value and their binding in a base class.
+        var own = properties.Where(static property => !property.OverridesBindable).ToArray();
+        for (var i = 0; i < own.Length; i += PropertiesOfStorage)
         {
             writer.Line("[global::System.Diagnostics.DebuggerBrowsable(global::System.Diagnostics.DebuggerBrowsableState.Never)]");
             writer.Line($"private {Library}.BindableStorage {GetStorage(i)} = {Library}.BindableStorage.Create();");
             writer.Line();
         }
 
-        for (var i = 0; i < properties.Count; i++)
+        for (var i = 0; i < own.Length; i++)
         {
-            WriteProperty(writer, properties[i], i);
+            WriteProperty(writer, own[i], i);
         }
 
-        WriteBind(writer, type, properties);
-        WriteAccessors(writer, type, properties);
+        foreach (var property in properties.Where(static property => property.OverridesBindable))
+        {
+            WriteOverride(writer, property);
+        }
+
+        WriteBind(writer, type, own, properties.SelectMany(static property => property.Inherited));
+        if (own.Length > 0)
+        {
+            WriteAccessors(writer, type, own);
+        }
+
         foreach (var _ in type.Declarations)
         {
             writer.Close();
@@ -58,15 +69,27 @@ internal static class BindableWriter
     private static void WriteProperty(Writer writer, BindablePropertyModel property, int index)
     {
         var (name, storage, id) = (Escape(property.Name), GetStorage(index), index % PropertiesOfStorage);
-        writer.Line($"{property.Modifiers} {property.PropertyType} {name}");
+        WriteProperty(
+            writer,
+            property,
+            $"this.{storage}.TryRead(this, {id}) ? field : this.{storage}.Read(this, field, {Properties}.{name})",
+            $"this.{storage}.Write(this, {id}, ref field, value)");
+    }
+
+    private static void WriteOverride(Writer writer, BindablePropertyModel property)
+        => WriteProperty(writer, property, $"base.{Escape(property.Name)}", $"base.{Escape(property.Name)} = value");
+
+    private static void WriteProperty(Writer writer, BindablePropertyModel property, string getter, string setter)
+    {
+        writer.Line($"{property.Modifiers} {property.PropertyType} {Escape(property.Name)}");
         writer.Open();
-        writer.Line($"{property.GetModifier}get => this.{storage}.TryRead(this, {id}) ? field : this.{storage}.Read(this, field, {Properties}.{name});");
-        writer.Line($"{property.SetModifier}{(property.IsInit ? "init" : "set")} => this.{storage}.Write(this, {id}, ref field, value);");
+        writer.Line($"{property.GetModifier}get => {getter};");
+        writer.Line($"{property.SetModifier}{(property.IsInit ? "init" : "set")} => {setter};");
         writer.Close();
         writer.Line();
     }
 
-    private static void WriteBind(Writer writer, BindableTypeModel type, EquatableArray<BindablePropertyModel> properties)
+    private static void WriteBind(Writer writer, BindableTypeModel type, BindablePropertyModel[] properties, IEnumerable<InheritedPropertyModel> inherited)
     {
         var hides = type.HidesBind ? "new " : "";
         writer.Line("/// <summary>Gets the bindable properties of this object as bindings.</summary>");
@@ -86,9 +109,9 @@ internal static class BindableWriter
             }
         }
 
-        foreach (var property in properties.SelectMany(static property => property.Inherited))
+        foreach (var property in inherited)
         {
-            WriteBinding(property.BindingModifier, property.Name, property.PropertyType, $"(({property.DeclaringType})__owner).{Names.Bind}.{Escape(property.Name)}");
+            WriteBinding(property.BindingModifier, property.Name, property.PropertyType, $"(({property.DeclaringType}){Names.Owner}).{Names.Bind}.{Escape(property.Name)}");
         }
 
         writer.Close();
@@ -102,11 +125,11 @@ internal static class BindableWriter
         }
     }
 
-    private static void WriteAccessors(Writer writer, BindableTypeModel type, EquatableArray<BindablePropertyModel> properties)
+    private static void WriteAccessors(Writer writer, BindableTypeModel type, BindablePropertyModel[] properties)
     {
         writer.Line($"private static class {Properties}");
         writer.Open();
-        for (var i = 0; i < properties.Count; i++)
+        for (var i = 0; i < properties.Length; i++)
         {
             var (property, name) = (properties[i], Escape(properties[i].Name));
             if (i % PropertiesOfStorage == 0)

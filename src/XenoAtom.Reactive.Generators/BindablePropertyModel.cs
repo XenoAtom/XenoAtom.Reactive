@@ -18,6 +18,7 @@ namespace XenoAtom.Reactive.Generators;
 /// <param name="IsInit">Whether the setter is <c>init</c>.</param>
 /// <param name="IsReadOnly">Whether a binding can only read the property.</param>
 /// <param name="IsCorrected">Whether a run can write the property after it has read it.</param>
+/// <param name="OverridesBindable">Whether it overrides a bindable property, which has the value and the binding.</param>
 /// <param name="BindingModifier">The accessibility of the binding, or <see langword="null"/> when there can be none.</param>
 /// <param name="HasNullableWarnings">Whether the compiler warns about <see langword="null"/> at the declaration.</param>
 /// <param name="Inherited">The properties of the base classes. Only the first property of a class has them.</param>
@@ -31,6 +32,7 @@ internal sealed record BindablePropertyModel(
     bool IsInit,
     bool IsReadOnly,
     bool IsCorrected,
+    bool OverridesBindable,
     string? BindingModifier,
     bool HasNullableWarnings,
     EquatableArray<InheritedPropertyModel> Inherited)
@@ -54,9 +56,23 @@ internal sealed record BindablePropertyModel(
             setter.IsInitOnly,
             IsReadOnly: setter.IsInitOnly || setter.DeclaredAccessibility != property.DeclaredAccessibility,
             isCorrected,
+            OverridesBindableProperty(property),
             GetBindingModifier(property, context.SemanticModel.Compilation),
             context.SemanticModel.GetNullableContext(syntax.SpanStart).WarningsEnabled(),
             IsFirstOfType(property) ? GetInherited(type, context.SemanticModel.Compilation, cancellationToken) : default);
+    }
+
+    private static bool OverridesBindableProperty(IPropertySymbol property)
+    {
+        for (var current = property.OverriddenProperty; current is not null; current = current.OverriddenProperty)
+        {
+            if (Names.IsBindable(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string GetAccessorModifier(IPropertySymbol property, IMethodSymbol accessor)
@@ -104,7 +120,10 @@ internal sealed record BindablePropertyModel(
                     continue;
                 }
 
-                names ??= new HashSet<string>(type.GetMembers().OfType<IPropertySymbol>().Select(static own => own.Name));
+                names ??= new HashSet<string>(type.GetMembers()
+                    .OfType<IPropertySymbol>()
+                    .Where(static own => !(Names.IsBindable(own) && OverridesBindableProperty(own)))
+                    .Select(static own => own.Name));
                 if (property.DeclaredAccessibility != Accessibility.Private
                     && GetBindingModifier(property, compilation) is { } modifier
                     && (modifier == "public" || SymbolEqualityComparer.Default.Equals(property.ContainingAssembly, compilation.Assembly))
