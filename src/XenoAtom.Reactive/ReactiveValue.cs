@@ -27,9 +27,8 @@ public abstract class ReactiveValue : DispatcherObject
     internal abstract BindingAccessor GetAccessor();
 
     /// <summary>Computes a computed value again when one of its inputs is another one.</summary>
-    internal virtual void BringUpToDate()
-    {
-    }
+    /// <returns><see langword="false"/> when it is being computed right now, so that nobody can read it.</returns>
+    internal virtual bool BringUpToDate(ReactiveContext context) => true;
 
     /// <summary>Makes a run depend on what a computed value has read.</summary>
     internal virtual void ReadInputs(ReactiveContext context, Run run)

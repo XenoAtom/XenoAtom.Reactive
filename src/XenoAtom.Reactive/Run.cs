@@ -53,7 +53,8 @@ public abstract class Run : DispatcherObject, IDisposable
     private Link[] _links = [];
     private int _count;
 
-    // The next link. Those before were read in this run, and those behind in the last one.
+    // The next link. Those before were read in this run, and those behind in the last one. While the run looks at its links, those before
+    // have the same values as in the last run.
     private int _cursor;
     private States _states;
     private long _start;
@@ -276,17 +277,18 @@ public abstract class Run : DispatcherObject, IDisposable
         var context = ReactiveContext.Current;
         try
         {
-            for (var i = 0; i < _count; i++)
+            for (_cursor = 0; _cursor < _count; _cursor++)
             {
                 // The run may have read the value before the dispatcher has started.
-                var link = _links[i];
+                var link = _links[_cursor];
                 if (!link.Source!.BelongsTo(context))
                 {
                     GetThreadOwner(link.Source).Acquire(context);
                 }
 
-                (link.Source as ReactiveValue)?.BringUpToDate();
-                if (SourceEntry.Get(link.Source, link.Id).Version != link.Seen)
+                // A value that is being computed has led here: this run has to run, and to find out that it reads itself.
+                if ((link.Source is ReactiveValue value && !value.BringUpToDate(context))
+                    || SourceEntry.Get(link.Source, link.Id).Version != link.Seen)
                 {
                     newer = link;
                     return true;
@@ -420,12 +422,18 @@ public abstract class Run : DispatcherObject, IDisposable
     }
 
     /// <summary>Makes this run depend on what another one has read.</summary>
-    internal void ReadLinksOf(ReactiveContext context, Run other)
+    internal void ReadInputsOf(ReactiveContext context, Run other) => ReadInputsOf(context, other, other._count);
+
+    /// <summary>
+    /// Makes this run depend on what has led to it, when it reads a computed value whose function runs around it. It cannot depend on
+    /// this value, and has to run again when the function takes another way.
+    /// </summary>
+    internal void ReadInputsOfLoop(ReactiveContext context, Run function)
     {
-        for (var i = 0; i < other._count; i++)
+        for (var run = this; !ReferenceEquals(run, function);)
         {
-            var link = other._links[i];
-            Read(context, GetThreadOwner(link.Source!), link.Source!, link.Id);
+            run = run._outer as ComputedRun ?? function;
+            ReadInputsOf(context, run, run._cursor);
         }
     }
 
@@ -453,6 +461,15 @@ public abstract class Run : DispatcherObject, IDisposable
     }
 
     internal void SetReaderIndex(int linkIndex, int readerIndex) => _links[linkIndex].ReaderIndex = readerIndex;
+
+    private void ReadInputsOf(ReactiveContext context, Run other, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var link = other._links[i];
+            Read(context, GetThreadOwner(link.Source!), link.Source!, link.Id);
+        }
+    }
 
     /// <summary>Adds this run to the readers of all that it has read, or removes it there.</summary>
     private protected void SetConnected(bool isConnected)

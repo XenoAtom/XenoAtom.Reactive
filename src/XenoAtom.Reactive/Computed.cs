@@ -2,7 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Runtime.CompilerServices;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 
 namespace XenoAtom.Reactive;
@@ -54,7 +54,12 @@ public sealed class Computed<T> : ReactiveValue
         {
             var context = ReactiveContext.Current;
             VerifyAccess(context);
-            _function.BringUpToDate(context);
+            if (!_function.BringUpToDate(context))
+            {
+                context.Tracker?.ReadInputsOfLoop(context, _function);
+                ThrowReadsItself();
+            }
+
             TrackRead(context);
             return GetResult();
         }
@@ -70,7 +75,11 @@ public sealed class Computed<T> : ReactiveValue
     {
         var context = ReactiveContext.Current;
         VerifyAccess(context);
-        _function.BringUpToDate(context);
+        if (!_function.BringUpToDate(context))
+        {
+            ThrowReadsItself();
+        }
+
         return GetResult();
     }
 
@@ -100,9 +109,9 @@ public sealed class Computed<T> : ReactiveValue
 
     internal override BindingAccessor GetAccessor() => Accessor.Instance;
 
-    internal override void BringUpToDate() => _function.BringUpToDate(ReactiveContext.Current);
+    internal override bool BringUpToDate(ReactiveContext context) => _function.BringUpToDate(context);
 
-    internal override void ReadInputs(ReactiveContext context, Run run) => run.ReadLinksOf(context, _function);
+    internal override void ReadInputs(ReactiveContext context, Run run) => run.ReadInputsOf(context, _function);
 
     internal override void OnFirstReader() => _function.Connect(isConnected: true);
 
@@ -110,16 +119,11 @@ public sealed class Computed<T> : ReactiveValue
 
     private T GetResult()
     {
-        if (_function.IsBusyComputing)
-        {
-            ThrowReadsItself();
-        }
-
         _exception?.Throw();
         return _value;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [DoesNotReturn]
     private void ThrowReadsItself()
         => throw new InvalidOperationException($"{Diagnostics.Describe(this)} reads itself, directly or through another computed value.");
 
@@ -183,17 +187,20 @@ internal abstract class ComputedRun() : Run(isConnected: false)
 
     public sealed override bool IsPure => true;
 
-    /// <summary>Gets a value indicating whether the value is being computed, so that nobody can read it.</summary>
-    public bool IsBusyComputing => IsBusy;
-
     public void Connect(bool isConnected) => SetConnected(isConnected);
 
-    public void BringUpToDate(ReactiveContext context)
+    /// <summary>Computes the value again when one of its inputs is another one.</summary>
+    /// <returns><see langword="false"/> when the function is running: it reads its own value.</returns>
+    public bool BringUpToDate(ReactiveContext context)
     {
-        // Busy: the function reads its own value. The reader finds out.
-        if (IsBusy || (IsConnected && !IsInvalid))
+        if (IsBusy)
         {
-            return;
+            return false;
+        }
+
+        if (IsConnected && !IsInvalid)
+        {
+            return true;
         }
 
         // The inputs belong to the dispatcher that runs on this thread, so without a change here they are the same. Without a dispatcher
@@ -201,7 +208,7 @@ internal abstract class ComputedRun() : Run(isConnected: false)
         var changes = context.Changes;
         if (_checkedAt == changes)
         {
-            return;
+            return true;
         }
 
         if (NeedsToRun(out _))
@@ -210,5 +217,6 @@ internal abstract class ComputedRun() : Run(isConnected: false)
         }
 
         _checkedAt = context.Dispatcher is null ? -1 : changes;
+        return true;
     }
 }

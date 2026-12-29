@@ -127,6 +127,66 @@ public sealed class ComputedTests
     });
 
     [TestMethod]
+    public void Function_ThatReadsItself_LeavesNothing() => WithAndWithoutLoop(static () =>
+    {
+        var state = new State<int>(1);
+        Computed<int>? self = null;
+        self = new Computed<int>(() => state.Value + (state.Value > 0 ? self!.Value : 0));
+        var run = new TestRun(() => _ = self.Value);
+        Assert.Contains("reads itself", Assert.ThrowsExactly<InvalidOperationException>(() => run.Update()).Message);
+        state.Value = 0;
+        Assert.IsTrue(run.Update());
+        state.Value = 2;
+        Assert.ThrowsExactly<InvalidOperationException>(() => run.Update());
+        run.Dispose();
+        Assert.IsNull(state.Entry.Readers);
+
+        // One that the run has created: the run depends on what it has read, without looking there for ever.
+        var creator = new TestRun(() =>
+        {
+            Computed<int>? created = null;
+            created = new Computed<int>(() => state.Value + created!.Value);
+            _ = created.Value;
+        });
+        Assert.ThrowsExactly<InvalidOperationException>(() => creator.Update());
+        state.Value = 3;
+        Assert.IsTrue(creator.IsInvalid);
+    });
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Functions_ThatReadEachOther_WorkAgain_WhenOneStops(bool firstIsReadFirst) => WithAndWithoutLoop(() =>
+    {
+        // The second one fails while the first one is computed, so it has no result of the first one to depend on.
+        var isLoop = new State<bool>(true);
+        Computed<int>? second = null;
+        var first = new Computed<int>(() => isLoop.Value ? second!.Value : 1);
+        second = new Computed<int>(() => first.Value + 1);
+        var third = new Computed<int>(() => second.Value + 1);
+        var (a, b) = firstIsReadFirst ? (first, third) : (third, first);
+        Assert.ThrowsExactly<InvalidOperationException>(() => a.Value);
+        Assert.ThrowsExactly<InvalidOperationException>(() => b.Value);
+        var (runA, runB) = (new TestRun(() => _ = a.Value), new TestRun(() => _ = b.Value));
+        Assert.ThrowsExactly<InvalidOperationException>(() => runA.Update());
+        Assert.ThrowsExactly<InvalidOperationException>(() => runB.Update());
+
+        isLoop.Value = false;
+        Assert.IsTrue(runB.Update());
+        Assert.IsTrue(runA.Update());
+        Assert.AreEqual((1, 2, 3), (first.Value, second.Value, third.Value));
+
+        isLoop.Value = true;
+        Assert.ThrowsExactly<InvalidOperationException>(() => runA.Update());
+        Assert.ThrowsExactly<InvalidOperationException>(() => runB.Update());
+        runA.Dispose();
+        runB.Dispose();
+        Assert.IsNull(isLoop.Entry.Readers);
+        isLoop.Value = false;
+        Assert.AreEqual((3, 2, 1), (third.Value, second.Value, first.Value));
+    });
+
+    [TestMethod]
     public void Function_ThatWrites_Throws()
     {
         var state = new State<int>(1);
