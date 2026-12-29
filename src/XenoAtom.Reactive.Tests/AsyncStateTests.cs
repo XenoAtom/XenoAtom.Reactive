@@ -49,6 +49,25 @@ public sealed class AsyncStateTests
     }
 
     [TestMethod]
+    public void Reload_LeavesTheTokenOfTheLastLoadUsable()
+    {
+        // Reload cancels the last load. When this one ended at the same time on another thread and disposed its source, Reload would throw.
+        var loads = new List<(TaskCompletionSource<string> Source, CancellationToken Token)>();
+        var log = new AsyncState<string>(token =>
+        {
+            loads.Add((new TaskCompletionSource<string>(), token));
+            return loads[^1].Source.Task;
+        });
+        _ = log.Value;
+        log.Reload();
+        loads[0].Source.SetResult("old");
+        Assert.IsTrue(loads[0].Token.IsCancellationRequested);
+        Assert.IsNotNull(loads[0].Token.WaitHandle);
+        loads[1].Source.SetResult("new");
+        Assert.AreEqual("new", Describe(log.Value));
+    }
+
+    [TestMethod]
     public void Exception_IsAValue() => TestLoop.Run(static loop =>
     {
         var thrown = new AsyncState<string>(static _ => throw new FormatException("a"));

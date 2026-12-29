@@ -148,11 +148,14 @@ public sealed class AsyncState<T> : IDisposable
         lock (_lock)
         {
             // Under the lock: a load that starts now must not be followed by the result of the last one.
-            if (ReferenceEquals(_current, cancellation))
+            if (!ReferenceEquals(_current, cancellation))
             {
-                _current = null;
-                _value.Set(result);
+                // Whoever has replaced this load cancels it, maybe only now. So its source must not be disposed here.
+                return;
             }
+
+            _current = null;
+            _value.Set(result);
         }
 
         cancellation.Dispose();
