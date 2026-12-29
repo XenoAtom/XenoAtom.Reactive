@@ -5,7 +5,7 @@
 namespace XenoAtom.Reactive.Tests;
 
 [TestClass]
-public sealed class OwnershipTests
+public sealed partial class OwnershipTests
 {
     [TestMethod]
     public void Object_IsFree_UntilARunReadsIt()
@@ -168,6 +168,36 @@ public sealed class OwnershipTests
         });
     }
 
+    [TestMethod]
+    public void Object_ThatFollowsAnother_BelongsToTheDispatcherThatReadsIt_UntilItIsReleased()
+    {
+        var parent = new Control();
+        var part = new Part(parent);
+        TestLoop.Run(first =>
+        {
+            Assert.IsTrue(parent.TryAcquire(first.Dispatcher!));
+            using (var run = new TestRun(() => _ = part.Value))
+            {
+                run.Update();
+            }
+
+            Assert.AreSame(first.Dispatcher, part.OwnerDispatcher);
+            TestLoop.OnOtherThread(() => TestLoop.Run(second =>
+            {
+                Assert.IsFalse(part.CheckAccess());
+                Assert.AreSame(first.Dispatcher, part.OwnerDispatcher);
+
+                parent.CanMove = true;
+                parent.VerifyAccess();
+                Assert.IsTrue(parent.TryAcquire(second.Dispatcher!));
+                part.VerifyAccess();
+                Assert.AreNotSame(first.Dispatcher, part.OwnerDispatcher);
+                new TestRun(() => _ = part.Value).Update();
+                Assert.AreSame(second.Dispatcher, part.OwnerDispatcher);
+            }));
+        });
+    }
+
     private class Control : DispatcherObject
     {
         public bool CanMove { get; set; }
@@ -183,7 +213,7 @@ public sealed class OwnershipTests
         }
     }
 
-    private sealed class Part : DispatcherObject
+    private sealed partial class Part : DispatcherObject
     {
         private static readonly Dispatcher s_follows = Dispatcher.CreateUnbound();
         private readonly Control _parent;
@@ -194,8 +224,21 @@ public sealed class OwnershipTests
             SetOwner(s_follows);
         }
 
+        [Bindable]
+        public partial int Value { get; set; }
+
         protected override Dispatcher Unowned => s_follows;
 
-        protected override bool CheckAccessFromOtherThread(Dispatcher owner) => ReferenceEquals(owner, s_follows) && _parent.CheckAccess();
+        protected override bool CheckAccessFromOtherThread(Dispatcher owner)
+        {
+            if (!_parent.CheckAccess())
+            {
+                return false;
+            }
+
+            // It may belong to the dispatcher that its parent has left.
+            Release(owner);
+            return true;
+        }
     }
 }

@@ -63,6 +63,10 @@ public abstract class DispatcherObject
     /// (see <see cref="Reactive.Dispatcher.CreateUnbound"/>). With such a dispatcher <see cref="CheckAccessFromOtherThread"/>
     /// decides about each access, for an object that follows the thread of another one.
     /// </summary>
+    /// <remarks>
+    /// Such an object belongs to a dispatcher too, from the first read that a run tracks. When the other object moves to another
+    /// thread, <see cref="CheckAccessFromOtherThread"/> has to release this one from the dispatcher that it still belongs to.
+    /// </remarks>
     protected virtual Dispatcher? Unowned => null;
 
     /// <summary>
@@ -80,7 +84,7 @@ public abstract class DispatcherObject
     /// <summary>
     /// Decides about an access from another thread than the one of the owner. By default an object stays with a dispatcher that runs.
     /// </summary>
-    /// <param name="owner">The dispatcher that the object belongs to.</param>
+    /// <param name="owner">The dispatcher that the object belongs to, or <see cref="Unowned"/>.</param>
     /// <returns><see langword="true"/> to allow the access.</returns>
     /// <remarks>
     /// Override it when an object can move from a dispatcher that runs to another one: release the object from its owner when nothing
@@ -149,7 +153,7 @@ public abstract class DispatcherObject
         VerifyAccess(context);
         if (context.Dispatcher is { } dispatcher && !TryAcquire(dispatcher))
         {
-            // Another thread was faster. An object that follows another one keeps its marker.
+            // Another thread was faster.
             VerifyAccess(context);
         }
     }
