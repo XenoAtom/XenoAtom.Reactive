@@ -184,7 +184,10 @@ public struct BindableStorage : IEquatable<BindableStorage>
     /// <summary>Gets the property that another one follows. It is empty when the property has a value of its own.</summary>
     internal readonly Binding GetBoundSource(object owner, int id) => GetTable(owner)?.GetBoundSource(id) ?? default;
 
-    /// <summary>Makes a property follow another one, or none when the source is empty.</summary>
+    /// <summary>
+    /// Makes a property follow another one, or none when the source is empty. Call <see cref="NotifyChanged"/> when the object is ready
+    /// for whoever is told about it.
+    /// </summary>
     internal void SetBoundSource(object owner, BindingAccessor property, int id, Binding source)
     {
         var context = ReactiveContext.Current;
@@ -193,8 +196,10 @@ public struct BindableStorage : IEquatable<BindableStorage>
         table.EnsureEntry(id, property);
         context.Running?.VerifyWrite(context, table, id, property.IsCorrected, owner, property.Name);
         table.SetBoundSource(id, source);
-        table.NotifyChanged(context, id);
     }
+
+    /// <summary>Marks what has read a property that has an entry.</summary>
+    internal readonly void NotifyChanged(object owner, int id) => GetTable(owner)!.NotifyChanged(ReactiveContext.Current, id);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryRead(ReactiveContext context, object owner, BindableTable table, int id)

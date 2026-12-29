@@ -82,8 +82,7 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     {
         if (source.IsConstant)
         {
-            Unbind(owner);
-            SetValue(owner, source.GetValue());
+            SetOwnValue(owner, source.GetValue());
             return;
         }
 
@@ -99,20 +98,36 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
 
         if (GetSource(owner) != source.Binding)
         {
-            _storage(owner).SetBoundSource(owner, this, Id, source.Binding);
+            ref var storage = ref _storage(owner);
+            storage.SetBoundSource(owner, this, Id, source.Binding);
+            storage.NotifyChanged(owner, Id);
         }
     }
 
     internal void Unbind(object owner)
     {
-        if (!IsBound(owner))
+        if (IsBound(owner))
         {
-            return;
+            SetOwnValue(owner, new Binding<T>(owner, this).Peek());
+        }
+    }
+
+    /// <summary>Gives the property a value of its own in the place of its source, if it has one.</summary>
+    private void SetOwnValue(object owner, T value)
+    {
+        ref var storage = ref _storage(owner);
+        var wasBound = storage.IsBound(owner, Id);
+        if (wasBound)
+        {
+            storage.SetBoundSource(owner, this, Id, default);
         }
 
-        var value = new Binding<T>(owner, this).Peek();
-        _storage(owner).SetBoundSource(owner, this, Id, default);
+        // Before anybody is told: a run that is marked can throw.
         SetValue(owner, value);
+        if (wasBound)
+        {
+            storage.NotifyChanged(owner, Id);
+        }
     }
 
     private Binding<T> GetSource(object owner)

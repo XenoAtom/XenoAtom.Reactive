@@ -282,6 +282,41 @@ public sealed class BindablePropertyTests
     });
 
     [TestMethod]
+    public void Unbind_KeepsTheValue_WhenAHookThrows()
+    {
+        var slider = new Slider { Value = 1 };
+        var source = new State<double>(42);
+        slider.Bind.Value.BindTo(source);
+        var isThrowing = true;
+        var run = new TestRun(() => _ = slider.Value)
+        {
+            WhenInvalidated = () =>
+            {
+                if (isThrowing)
+                {
+                    throw new FormatException();
+                }
+            },
+        };
+        run.Update();
+        Assert.ThrowsExactly<FormatException>(() => slider.Bind.Value.Unbind());
+        Assert.AreEqual((false, 42d, true), (slider.Bind.Value.IsBound, slider.Value, run.IsInvalid));
+
+        // The same for a value in the place of a source.
+        slider.Bind.Value.BindTo(source);
+        run.Update();
+        Assert.ThrowsExactly<FormatException>(() => slider.Bind.Value.BindTo(5));
+        Assert.AreEqual((false, 5d, true), (slider.Bind.Value.IsBound, slider.Value, run.IsInvalid));
+
+        isThrowing = false;
+        run.Update();
+        source.Value = 7;
+        Assert.IsFalse(run.IsInvalid);
+        slider.Value = 6;
+        Assert.IsTrue(run.IsInvalid);
+    }
+
+    [TestMethod]
     public void IsCorrected_LetsARunWriteWhatItHasRead()
     {
         var scroll = new Scroll { Offset = 50, Extent = 100 };
