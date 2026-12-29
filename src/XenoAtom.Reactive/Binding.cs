@@ -9,17 +9,18 @@ namespace XenoAtom.Reactive;
 /// </summary>
 /// <param name="owner">The object that has the property.</param>
 /// <param name="accessor">What reads and writes the property.</param>
+/// <exception cref="ArgumentNullException">An argument is <see langword="null"/>. The empty binding is the default of this type.</exception>
 public readonly struct Binding(object owner, BindingAccessor accessor) : IEquatable<Binding>
 {
     /// <summary>
     /// Gets the object that has the property. It is <see langword="null"/> in an empty binding.
     /// </summary>
-    public object Owner { get; } = owner;
+    public object Owner { get; } = owner ?? throw new ArgumentNullException(nameof(owner));
 
     /// <summary>
     /// Gets what reads and writes the property. It is <see langword="null"/> in an empty binding.
     /// </summary>
-    public BindingAccessor Accessor { get; } = accessor;
+    public BindingAccessor Accessor { get; } = accessor ?? throw new ArgumentNullException(nameof(accessor));
 
     /// <summary>
     /// Gets a value indicating whether this is no property of any object.
@@ -65,6 +66,7 @@ public readonly struct Binding(object owner, BindingAccessor accessor) : IEquata
 /// <typeparam name="T">The type of the property.</typeparam>
 /// <param name="owner">The object that has the property.</param>
 /// <param name="accessor">What reads and writes the property.</param>
+/// <exception cref="ArgumentNullException">An argument is <see langword="null"/>. The empty binding is the default of this type.</exception>
 /// <remarks>
 /// <code>
 /// Binding&lt;double&gt; limit = service.Bind.Limit;   // a [Bindable] property
@@ -74,10 +76,10 @@ public readonly struct Binding(object owner, BindingAccessor accessor) : IEquata
 public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : IEquatable<Binding<T>>
 {
     /// <inheritdoc cref="Binding.Owner"/>
-    public object Owner { get; } = owner;
+    public object Owner { get; } = owner ?? throw new ArgumentNullException(nameof(owner));
 
     /// <inheritdoc cref="Binding.Accessor"/>
-    public BindingAccessor<T> Accessor { get; } = accessor;
+    public BindingAccessor<T> Accessor { get; } = accessor ?? throw new ArgumentNullException(nameof(accessor));
 
     /// <inheritdoc cref="Binding.IsEmpty"/>
     public bool IsEmpty => Accessor is null;
@@ -164,7 +166,7 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// Converts to a binding without the type of the property.
     /// </summary>
     /// <param name="binding">The binding.</param>
-    public static implicit operator Binding(Binding<T> binding) => new(binding.Owner, binding.Accessor);
+    public static implicit operator Binding(Binding<T> binding) => binding.IsEmpty ? default : new(binding.Owner, binding.Accessor);
 
     /// <inheritdoc cref="Binding.op_Equality"/>
     public static bool operator ==(Binding<T> left, Binding<T> right) => left.Equals(right);

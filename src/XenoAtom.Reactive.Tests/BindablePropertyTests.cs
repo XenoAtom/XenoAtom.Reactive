@@ -157,6 +157,7 @@ public sealed class BindablePropertyTests
     {
         Assert.IsTrue(default(Binding<int>).IsEmpty);
         Assert.IsTrue(default(Binding).IsEmpty);
+        Assert.IsTrue(((Binding)default(Binding<int>)).IsEmpty);
         Assert.AreEqual("", default(Binding).ToString());
         Assert.ThrowsExactly<InvalidOperationException>(static () => default(Binding<int>).GetValue());
         Assert.ThrowsExactly<InvalidOperationException>(static () => default(Binding<int>).BindTo(1));
@@ -305,6 +306,16 @@ public sealed class BindablePropertyTests
         });
         Assert.IsFalse(((BindableProperty<double>)slider.Bind.Value.Accessor).HasTable(slider));
     });
+
+    [TestMethod]
+    public void Binding_NeedsAnObjectAndAProperty()
+    {
+        var accessor = new Slider().Bind.Value.Accessor;
+        Assert.ThrowsExactly<ArgumentNullException>(() => new Binding<double>(null!, accessor));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new Binding<double>(new Slider(), null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new Binding(null!, accessor));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new Binding(new Slider(), null!));
+    }
 
     [TestMethod]
     public void Binding_FromAnotherThread_Throws_AlsoWhenNothingChanges() => TestLoop.Run(static loop =>

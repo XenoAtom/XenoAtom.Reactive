@@ -463,6 +463,13 @@ public sealed class AsyncStateTests
     }
 
     [TestMethod]
+    public void AsyncValue_NeedsTheObjectOfItsCase()
+    {
+        Assert.ThrowsExactly<ArgumentNullException>(static () => new AsyncValue<int>((Loading)null!));
+        Assert.ThrowsExactly<ArgumentNullException>(static () => new AsyncValue<int>((Exception)null!));
+    }
+
+    [TestMethod]
     public void AsyncValue_KnowsItsCases()
     {
         AsyncValue<int> loading = Loading.Instance;

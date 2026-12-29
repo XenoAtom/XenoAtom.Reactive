@@ -38,7 +38,12 @@ public readonly struct AsyncValue<T> : IUnion, IEquatable<AsyncValue<T>>
     /// Initializes a new instance of the <see cref="AsyncValue{T}"/> struct for a value that is not there yet.
     /// </summary>
     /// <param name="value">What stands for the value.</param>
-    public AsyncValue(Loading value) => (Value, _case) = (value, Cases.Loading);
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
+    public AsyncValue(Loading value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        (Value, _case) = (value, Cases.Loading);
+    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AsyncValue{T}"/> struct for a value that is there.
@@ -50,7 +55,12 @@ public readonly struct AsyncValue<T> : IUnion, IEquatable<AsyncValue<T>>
     /// Initializes a new instance of the <see cref="AsyncValue{T}"/> struct for a load that has failed.
     /// </summary>
     /// <param name="value">The exception of the loader.</param>
-    public AsyncValue(Exception value) => (Value, _case) = (value, Cases.Error);
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
+    public AsyncValue(Exception value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        (Value, _case) = (value, Cases.Error);
+    }
 
     private enum Cases : byte
     {
