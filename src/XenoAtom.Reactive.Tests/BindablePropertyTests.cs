@@ -297,6 +297,29 @@ public sealed class BindablePropertyTests
     });
 
     [TestMethod]
+    public void Unbind_LeavesThePropertyBound_WhenItsValuesCannotBeCompared()
+    {
+        var source = new State<Picky>(new Picky(Picky.Bad));
+        var box = new PickyBox { Item = new Picky(1) };
+        box.Bind.Item.BindTo(source);
+        var run = new TestRun(() => _ = box.Item);
+        run.Update();
+
+        Assert.ThrowsExactly<FormatException>(() => box.Bind.Item.Unbind());
+        Assert.IsTrue(box.Bind.Item.IsBound);
+        Assert.AreSame(source.Peek(), box.Item);
+        Assert.ThrowsExactly<FormatException>(() => box.Bind.Item.BindTo(new Picky(Picky.Bad)));
+        Assert.IsTrue(box.Bind.Item.IsBound);
+        Assert.IsFalse(run.IsInvalid);
+
+        source.Value = new Picky(2);
+        Assert.IsTrue(run.IsInvalid);
+        box.Bind.Item.Unbind();
+        Assert.IsFalse(box.Bind.Item.IsBound);
+        Assert.AreEqual(2, box.Item.Number);
+    }
+
+    [TestMethod]
     public void Unbind_KeepsTheValue_WhenAHookThrows()
     {
         var slider = new Slider { Value = 1 };
@@ -395,6 +418,11 @@ public sealed partial class Circle : Shape
 public sealed partial record Point(string Name)
 {
     [Bindable] public partial int X { get; set; }
+}
+
+internal sealed partial class PickyBox
+{
+    [Bindable] public partial Picky Item { get; set; } = new(0);
 }
 
 public sealed partial class AlwaysEqual : DispatcherObject

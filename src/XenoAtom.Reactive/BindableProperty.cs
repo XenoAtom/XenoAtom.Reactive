@@ -116,18 +116,28 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     private void SetOwnValue(object owner, T value)
     {
         ref var storage = ref _storage(owner);
-        var wasBound = storage.IsBound(owner, Id);
-        if (wasBound)
+        var source = storage.GetBoundSource(owner, Id);
+        if (source.IsEmpty)
         {
-            storage.SetBoundSource(owner, this, Id, default);
+            SetValue(owner, value);
+            return;
         }
 
-        // Before anybody is told: a run that is marked can throw.
-        SetValue(owner, value);
-        if (wasBound)
+        storage.SetBoundSource(owner, this, Id, default);
+        var version = storage.GetVersion(owner, Id);
+        try
         {
-            storage.NotifyChanged(owner, Id);
+            // Before anybody is told: a run that is marked can throw.
+            SetValue(owner, value);
         }
+        catch when (storage.GetVersion(owner, Id) == version)
+        {
+            // The property has not got the value, because it cannot be compared with the one of before.
+            storage.SetBoundSource(owner, this, Id, source);
+            throw;
+        }
+
+        storage.NotifyChanged(owner, Id);
     }
 
     private Binding<T> GetSource(object owner)

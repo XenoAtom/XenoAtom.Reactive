@@ -207,6 +207,9 @@ public struct BindableStorage : IEquatable<BindableStorage>
     /// <summary>Gets the property that another one follows. It is empty when the property has a value of its own.</summary>
     internal readonly Binding GetBoundSource(object owner, int id) => GetTable(owner)?.GetBoundSource(id) ?? default;
 
+    /// <summary>Gets the number of changes of a property that has an entry.</summary>
+    internal readonly int GetVersion(object owner, int id) => GetTable(owner)!.GetEntry(id).Version;
+
     /// <summary>
     /// Makes a property follow another one, or none when the source is empty. Call <see cref="NotifyChanged"/> when the object is ready
     /// for whoever is told about it.
