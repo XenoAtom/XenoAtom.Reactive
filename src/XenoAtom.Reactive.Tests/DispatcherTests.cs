@@ -121,6 +121,43 @@ public sealed class DispatcherTests
     });
 
     [TestMethod]
+    public void Post_AfterAnException_RunsInTheTurnThatItWakes() => TestLoop.Run(static loop =>
+    {
+        var log = new List<int>();
+        loop.Post(static () => throw new FormatException());
+        Assert.ThrowsExactly<FormatException>(() => loop.Turn());
+        loop.Post(() => log.Add(1));
+        Assert.AreEqual(2, loop.Wakes);
+        Assert.IsTrue(loop.Turn());
+        Assert.HasCount(1, log);
+
+        // The loop is awake once for both: the one that the exception has left, and the new one.
+        loop.Post(static () => throw new FormatException());
+        loop.Post(() => log.Add(2));
+        Assert.ThrowsExactly<FormatException>(() => loop.Turn());
+        loop.Post(() => log.Add(3));
+        Assert.IsTrue(loop.Turn());
+        Assert.AreEqual("1 2 3", string.Join(' ', log));
+        Assert.IsFalse(loop.Turn());
+    });
+
+    [TestMethod]
+    public void Turn_InsideAnAction_RunsWhatWasPostedMeanwhile() => TestLoop.Run(static loop =>
+    {
+        var log = new List<int>();
+        loop.Post(() =>
+        {
+            Assert.IsFalse(loop.Turn());
+            loop.Post(() => log.Add(1));
+            Assert.IsTrue(loop.Turn());
+            log.Add(2);
+        });
+        loop.Turn();
+        Assert.AreEqual("1 2", string.Join(' ', log));
+        Assert.IsFalse(loop.Turn());
+    });
+
+    [TestMethod]
     public void Turn_InsideAnAction_GoesOnWithTheSameQueue() => TestLoop.Run(loop =>
     {
         var log = new List<int>();

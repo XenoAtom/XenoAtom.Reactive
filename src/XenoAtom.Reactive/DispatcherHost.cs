@@ -167,38 +167,44 @@ public abstract class DispatcherHost
         }
 
         dispatcher.VerifyAccess();
-        if (_running.Count == 0)
+        lock (_lock)
         {
-            lock (_lock)
+            if (_running.Count == 0)
             {
                 (_running, _posted) = (_posted, _running);
             }
+            else
+            {
+                // An exception has left the rest of a turn, or an action calls this method. The loop is not woken again for what was
+                // posted since, so it has to run now too.
+                _running.AddRange(_posted);
+                _posted.Clear();
+            }
         }
 
-        if (_running.Count == 0)
+        if (_next == _running.Count)
         {
             return false;
         }
 
-        // An action can call this method: it goes on with the same list.
-        var isDone = false;
         try
         {
             while (_next < _running.Count)
             {
                 Run(_running[_next++]);
             }
-
-            // What has run must not stay in memory while the loop waits.
-            _running.Clear();
-            _next = 0;
-            isDone = true;
         }
         finally
         {
-            if (!isDone && _next < _running.Count)
+            if (_next < _running.Count)
             {
                 Wake();
+            }
+            else
+            {
+                // Also after an exception of the last one. What has run must not stay in memory while the loop waits.
+                _running.Clear();
+                _next = 0;
             }
         }
 

@@ -24,7 +24,7 @@ Reads, writes and runs allocate nothing once a run has run for the first time. T
 | One of 10,000 controls changes, and its run in the queue runs | 40 ns |
 | All 10,000 controls run, each with six reads | 0.9 ms |
 | Create 10,000 controls, their runs and their links | 9.6 ms, 9.7 MB |
-| Post an action and run it | 8.7 ns |
+| Post an action and run it | 9.3 ns |
 | `Set` of a `LiveState<T>` | 3.2 ns |
 
 A change costs the same with 100 and with 10,000 controls.
