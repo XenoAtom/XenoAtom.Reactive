@@ -225,8 +225,23 @@ public sealed class BindablePropertyTests
         copy.X = 6;
         Assert.IsTrue(copyRun.IsInvalid);
 
-        // Nobody has read the copy, so a function that only reads can make one.
+        // Nobody has read the copy, so a function that only reads can make one, whether somebody has read the original or not.
         Assert.AreEqual(9, new Computed<int>(() => (first with { X = 9 }).X).Value);
+        Assert.AreEqual(9, new Computed<int>(() => (second with { X = 9 }).X).Value);
+        Point? third = null;
+        new TestRun(() => third = new Point("B")).Update();
+        Assert.AreEqual(9, new Computed<int>(() => (third! with { X = 9 }).X).Value);
+
+        // Whoever has a copy and reads it later depends on it.
+        var kept = first with { };
+        var keptRun = new TestRun(() =>
+        {
+            kept.X = 7;
+            _ = kept.X;
+        });
+        keptRun.Update();
+        kept.X = 8;
+        Assert.IsTrue(keptRun.IsInvalid);
         TestLoop.Run(_ =>
         {
             Assert.IsTrue(run.Update());

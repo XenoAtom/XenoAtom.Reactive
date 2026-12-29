@@ -148,6 +148,29 @@ public struct BindableStorage : IEquatable<BindableStorage>
     }
 
     /// <summary>
+    /// Sets the value of a property of a record, and marks the runs that have read it. The compiler makes copies of a record without
+    /// telling anybody. So a run that only reads can write to one that nobody has read yet: it may be a copy that the run has just made.
+    /// </summary>
+    /// <inheritdoc cref="Write{T}(object, int, ref T, T, string)"/>
+    public void WriteInRecord<T>(object owner, int id, ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        var table = _table;
+        if (table is not null && ReferenceEquals(table.Owner, owner))
+        {
+            Write(owner, id, ref field, value, name);
+            return;
+        }
+
+        if (table is { Owner: not null })
+        {
+            // The table of the original, which must not stay in memory with its copy.
+            _table = null;
+        }
+
+        field = value;
+    }
+
+    /// <summary>
     /// All values of this type are equal, because they are no part of the value of an object.
     /// </summary>
     /// <param name="other">Another value.</param>

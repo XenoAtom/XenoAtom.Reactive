@@ -72,11 +72,12 @@ internal static class BindableWriter
 
         // An argument of the type dynamic would make a call at run time out of this one, which NativeAOT does not have.
         var cast = property.PropertyType is "dynamic" or "dynamic?" ? "(object?)" : "";
+        var write = property.Type.IsRecord ? "WriteInRecord" : "Write";
         WriteProperty(
             writer,
             property,
             $"this.{storage}.TryRead(this, {id}) ? field : this.{storage}.Read(this, {cast}field, {Properties}.{name})",
-            $"this.{storage}.Write(this, {id}, ref field, {cast}value)");
+            $"this.{storage}.{write}(this, {id}, ref field, {cast}value)");
     }
 
     private static void WriteOverride(Writer writer, BindablePropertyModel property)

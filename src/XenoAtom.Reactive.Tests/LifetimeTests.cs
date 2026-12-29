@@ -93,6 +93,27 @@ public sealed class LifetimeTests
     }
 
     [TestMethod]
+    public void Record_IsCollected_WhileACopyLives()
+    {
+        var original = Create(out var copy);
+        Collect([original]);
+        Assert.AreEqual(2, copy.X);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference Create(out Point copy)
+        {
+            var point = new Point("A") { X = 1 };
+            using (var run = new TestRun(() => _ = point.X))
+            {
+                run.Update();
+            }
+
+            copy = point with { X = 2 };
+            return new WeakReference(point);
+        }
+    }
+
+    [TestMethod]
     public void RunAndModels_AreCollectedTogether()
     {
         Collect(Create());

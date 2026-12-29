@@ -60,12 +60,17 @@ slider.Value(service.Bind.Limit);
 - A class can be generic, nested, a `record` or derived from another class with bindable properties, also one of another assembly. It can have more than 64 of them.
 - When the setter is `init` or less accessible than the property, the binding is read-only.
 - A property that is not public has a binding for its own assembly. It has none when its type is private or protected.
-- A copy of a record, as in `service with { Limit = 1 }`, has its own readers. The copy reads the values of the original without recording it in a run.
 - An `override` of a bindable property has the value, the binding and the `IsCorrected` of the property in the base class.
 
 `[Bindable(IsCorrected = true)]` lets a run write the property after it has read it, see [write rules](runs.md#write-rules).
 
 Two objects are never mixed up, also when their class overrides `Equals`.
+
+## Records
+
+- A copy of a record, as in `service with { Limit = 1 }`, has its own readers. The copy reads the values of the original without recording it in a run.
+- A computed value can make such a copy. The compiler does not tell when it makes one, so a write in a run that only reads throws only for a record that a run has read before.
+- Do not bind the properties of a record. The compiler copies and compares fields, and a property that follows another one does not use its field: a copy, `==` and `GetHashCode()` see the value from before the binding.
 
 ## Messages
 

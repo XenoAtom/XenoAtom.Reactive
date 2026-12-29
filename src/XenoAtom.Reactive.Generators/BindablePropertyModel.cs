@@ -146,8 +146,9 @@ internal sealed record InheritedPropertyModel(string Name, string PropertyType, 
 /// <param name="Declarations">The declarations to repeat, from the outermost type to the class.</param>
 /// <param name="FullName">The name in code.</param>
 /// <param name="FileName">The name of the generated file, without its extension.</param>
+/// <param name="IsRecord">Whether the compiler can make copies of an object.</param>
 /// <param name="HidesBind">Whether a base class has a member with the name of a generated one.</param>
-internal sealed record BindableTypeModel(string Namespace, EquatableArray<string> Declarations, string FullName, string FileName, bool HidesBind)
+internal sealed record BindableTypeModel(string Namespace, EquatableArray<string> Declarations, string FullName, string FileName, bool IsRecord, bool HidesBind)
 {
     private static readonly SymbolDisplayFormat DeclarationFormat = new(
         genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
@@ -169,6 +170,7 @@ internal sealed record BindableTypeModel(string Namespace, EquatableArray<string
             new EquatableArray<string>([.. declarations]),
             type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             (containingNamespace.Length == 0 ? fileName : $"{containingNamespace}.{fileName}").Replace("@", ""),
+            type.IsRecord,
             HidesMember(type));
     }
 
