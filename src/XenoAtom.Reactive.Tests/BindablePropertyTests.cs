@@ -307,6 +307,29 @@ public sealed class BindablePropertyTests
     });
 
     [TestMethod]
+    public void Binding_FromAnotherThread_Throws_AlsoWhenNothingChanges() => TestLoop.Run(static loop =>
+    {
+        // One object knows its dispatcher itself, the other one through what the library keeps for it.
+        var source = new State<double>(1);
+        var (slider, model) = (new Slider(), new Service());
+        slider.Bind.Value.BindTo(source);
+        model.Bind.Limit.BindTo(source);
+        new TestRun(() => _ = slider.Value + model.Limit).Update();
+        foreach (var binding in new[] { slider.Bind.Value, model.Bind.Limit, model.Bind.Memory })
+        {
+            TestLoop.OnOtherThread(() =>
+            {
+                Assert.ThrowsExactly<InvalidOperationException>(() => _ = binding.IsBound);
+                Assert.ThrowsExactly<InvalidOperationException>(binding.Unbind);
+                Assert.ThrowsExactly<InvalidOperationException>(() => binding.BindTo(source));
+                Assert.ThrowsExactly<InvalidOperationException>(() => binding.BindTo(2));
+            });
+        }
+
+        Assert.AreEqual((true, true, false), (slider.Bind.Value.IsBound, model.Bind.Limit.IsBound, model.Bind.Memory.IsBound));
+    });
+
+    [TestMethod]
     public void Unbind_LeavesThePropertyBound_WhenItsValuesCannotBeCompared()
     {
         var source = new State<Picky>(new Picky(Picky.Bad));

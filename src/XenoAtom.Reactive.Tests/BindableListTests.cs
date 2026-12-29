@@ -177,6 +177,27 @@ public sealed class BindableListTests
     }
 
     [TestMethod]
+    public void Change_FromAnotherThread_Throws_AlsoWhenItIsNone() => TestLoop.Run(static loop =>
+    {
+        var (list, empty) = (new BindableList<int> { 1, 2 }, new BindableList<int>());
+        new TestRun(() => _ = list.Count + empty.Count).Update();
+        TestLoop.OnOtherThread(() =>
+        {
+            Action[] changes =
+            [
+                () => list.Add(3), () => list.Insert(0, 3), () => list[0] = 3, () => list[0] = 1, () => list.AddRange(3), () => list.AddRange(),
+                () => list.AddRange(Array.Empty<int>().AsEnumerable()), () => list.Remove(5), () => list.RemoveAt(0), () => list.RemoveRange(0, 0),
+                () => list.Move(0, 1), () => list.Move(0, 0), list.Clear, empty.Clear,
+            ];
+            foreach (var change in changes)
+            {
+                Assert.ThrowsExactly<InvalidOperationException>(change);
+            }
+        });
+        Assert.AreSequenceEqual([1, 2], list);
+    });
+
+    [TestMethod]
     public void Change_InARun_FollowsTheWriteRules()
     {
         var list = new BindableList<int>([1, 2]);

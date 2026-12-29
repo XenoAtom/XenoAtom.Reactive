@@ -137,6 +137,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     /// <inheritdoc cref="this[int]" path="/exception[@cref='InvalidOperationException']"/>
     public void AddRange(params ReadOnlySpan<T> items)
     {
+        VerifyAccess();
         if (items.IsEmpty)
         {
             return;
@@ -217,6 +218,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     /// <inheritdoc cref="this[int]" path="/exception[@cref='InvalidOperationException']"/>
     public void RemoveRange(int index, int count)
     {
+        VerifyAccess();
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(index, _items.Count - count);
@@ -250,6 +252,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     /// <exception cref="ArgumentOutOfRangeException">One of the arguments is not the index of an item.</exception>
     public void Move(int oldIndex, int newIndex)
     {
+        VerifyAccess();
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)oldIndex, (uint)_items.Count, nameof(oldIndex));
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)newIndex, (uint)_items.Count, nameof(newIndex));
         if (oldIndex == newIndex)

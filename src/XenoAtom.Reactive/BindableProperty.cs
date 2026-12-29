@@ -76,10 +76,16 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     /// <summary>Gets a value indicating whether an object has something for the readers of this property. Tests use it.</summary>
     internal bool HasEntry(object owner) => _storage(owner).HasEntry(owner, Id);
 
-    internal bool IsBound(object owner) => _storage(owner).IsBound(owner, Id);
+    internal bool IsBound(object owner)
+    {
+        ref var storage = ref _storage(owner);
+        storage.VerifyAccess(owner);
+        return storage.IsBound(owner, Id);
+    }
 
     internal void Bind(object owner, Source<T> source)
     {
+        _storage(owner).VerifyAccess(owner);
         if (source.IsConstant)
         {
             SetOwnValue(owner, source.GetValue());

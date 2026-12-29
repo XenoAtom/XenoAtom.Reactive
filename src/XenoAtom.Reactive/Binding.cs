@@ -91,7 +91,7 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// <summary>
     /// Gets a value indicating whether the property follows another one, see <see cref="BindTo"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The binding is empty.</exception>
+    /// <exception cref="InvalidOperationException">The binding is empty, or the object belongs to another thread.</exception>
     public bool IsBound => GetAccessor().Property?.IsBound(Owner) ?? false;
 
     /// <summary>
@@ -135,15 +135,17 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// any time. A write throws when the source is read-only, such as a <see cref="Computed{T}"/>.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
-    /// The property cannot be bound, because it is read-only or not a <see cref="BindableAttribute"/> property, or the source follows this
-    /// property itself.
+    /// The property cannot be bound, because it is read-only or not a <see cref="BindableAttribute"/> property, the source follows this
+    /// property itself, the object belongs to another thread, or the current run cannot write the property.
     /// </exception>
     public void BindTo(Source<T> source) => GetProperty().Bind(Owner, source);
 
     /// <summary>
     /// Ends the following of a source. The property keeps the last value. Nothing happens when it follows none.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The property cannot be bound.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The property cannot be bound, the object belongs to another thread, or the current run cannot write the property.
+    /// </exception>
     public void Unbind() => GetProperty().Unbind(Owner);
 
     /// <inheritdoc cref="Binding.Equals(Binding)"/>

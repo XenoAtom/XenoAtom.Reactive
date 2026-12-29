@@ -216,12 +216,11 @@ public struct BindableStorage : IEquatable<BindableStorage>
     internal readonly int GetVersion(object owner, int id) => GetTable(owner)!.GetEntry(id).Version;
 
     /// <summary>
-    /// Makes a property follow another one, or none when the source is empty. Call <see cref="NotifyChanged"/> when the object is ready
-    /// for whoever is told about it.
+    /// Makes a property follow another one, or none when the source is empty. Call <see cref="VerifyAccess"/> before, and
+    /// <see cref="NotifyChanged"/> when the object is ready for whoever is told about it.
     /// </summary>
     internal void SetBoundSource(object owner, BindingAccessor property, int id, Binding source)
     {
-        VerifyAccess(owner);
         var context = ReactiveContext.Current;
         var table = GetOrCreateTable(owner);
         table.EnsureEntry(id, property);
