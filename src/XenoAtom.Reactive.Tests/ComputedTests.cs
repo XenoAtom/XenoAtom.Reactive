@@ -348,6 +348,60 @@ public sealed class ComputedTests
         Assert.AreEqual(2, sum.Value);
     });
 
+    [TestMethod]
+    public void Function_ThatReadsItself_DependsOnAllThatHasLedToIt() => WithAndWithoutLoop(static () =>
+    {
+        // The first and the second one only compare their inputs when the third one runs and reads the first one.
+        var (isUsed, isLoop) = (new State<bool>(true), new State<bool>(false));
+        Computed<int>? first = null;
+        var third = new Computed<int>(() => isLoop.Value ? first!.Value : 1);
+        var second = new Computed<int>(() => isUsed.Value ? third.Value + 1 : 0);
+        first = new Computed<int>(() => second.Value + 1);
+        Assert.AreEqual(3, first.Value);
+        var run = new TestRun(() => _ = third.Value);
+        run.Update();
+        isLoop.Value = true;
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = first.Value);
+        Assert.ThrowsExactly<InvalidOperationException>(() => run.Update());
+
+        // Now the second one does not lead to the third one any more.
+        isUsed.Value = false;
+        Assert.IsTrue(run.IsInvalid);
+        Assert.AreEqual((1, 1), (first.Value, third.Value));
+        run.Update();
+    });
+
+    [TestMethod]
+    public void Function_ThatReadsItself_DoesNotDependOnItself() => WithAndWithoutLoop(static () =>
+    {
+        // The outer function has read the inner one before the loop is there: directly, or through a third value.
+        foreach (var isDirect in (bool[])[true, false])
+        {
+            var isLoop = new State<bool>(false);
+            var loader = new AsyncState<int>(_ =>
+            {
+                isLoop.Value = true;
+                return Task.FromResult(0);
+            });
+            Computed<int>? outer = null;
+            var inner = new Computed<int>(() => isLoop.Value ? outer!.Value : 1);
+            var between = new Computed<int>(() => inner.Value);
+            outer = new Computed<int>(() =>
+            {
+                var value = isDirect ? inner.Value : between.Value;
+                _ = loader.IsLoading;
+                return value + inner.Value;
+            });
+            var run = new TestRun(() => _ = inner.Value);
+            run.Update();
+            Assert.ThrowsExactly<InvalidOperationException>(() => _ = outer.Value);
+            run.Dispose();
+            Assert.IsNull(inner.Entry.Readers);
+            Assert.IsNull(between.Entry.Readers);
+            Assert.IsNull(isLoop.Entry.Readers);
+        }
+    });
+
     private static void WithAndWithoutLoop(Action test)
     {
         test();

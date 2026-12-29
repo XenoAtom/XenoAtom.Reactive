@@ -37,10 +37,8 @@ public abstract class ReactiveValue : DispatcherObject
         return true;
     }
 
-    /// <summary>Makes a run depend on what a computed value has read.</summary>
-    internal virtual void ReadInputs(ReactiveContext context, Run run)
-    {
-    }
+    /// <summary>Gets the run that computes this value, or <see langword="null"/> when it is no computed value.</summary>
+    internal virtual ComputedRun? Computation => null;
 
     /// <summary>Called when a run reads the value and none did before.</summary>
     internal virtual void OnFirstReader()

@@ -111,7 +111,7 @@ public sealed class Computed<T> : ReactiveValue
 
     internal override bool BringUpToDate(ReactiveContext context) => base.BringUpToDate(context) && _function.BringUpToDate(context);
 
-    internal override void ReadInputs(ReactiveContext context, Run run) => run.ReadInputsOf(context, _function);
+    internal override ComputedRun Computation => _function;
 
     internal override void OnFirstReader() => _function.Connect(isConnected: true);
 

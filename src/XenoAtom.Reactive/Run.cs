@@ -58,6 +58,8 @@ public abstract class Run : DispatcherObject, IDisposable
     private int _cursor;
     private States _states;
     private long _start;
+
+    // While this run is busy: the run that it was started for, which runs or looks at its links.
     private Run? _outer;
 
     /// <summary>
@@ -277,6 +279,8 @@ public abstract class Run : DispatcherObject, IDisposable
         // run has looked at already.
         _states = (_states & ~States.Invalid) | States.Checking;
         var changes = context.Changes;
+        _outer = context.Busy;
+        context.Busy = this;
         newer = default;
         try
         {
@@ -318,6 +322,8 @@ public abstract class Run : DispatcherObject, IDisposable
         }
         finally
         {
+            context.Busy = _outer;
+            _outer = null;
             _states &= ~States.Checking;
             if (IsDisposed)
             {
@@ -331,12 +337,13 @@ public abstract class Run : DispatcherObject, IDisposable
     {
         Acquire(context);
         var (outerRunning, outerTracker) = (context.Running, context.Tracker);
-        _outer = outerRunning;
+        _outer = context.Busy;
         _cursor = 0;
         _start = ++context.Clock;
         _states = (_states & ~(States.Invalid | States.Forced)) | States.Running;
         context.Running = this;
         context.Tracker = this;
+        context.Busy = this;
         try
         {
             Execute();
@@ -345,6 +352,7 @@ public abstract class Run : DispatcherObject, IDisposable
         {
             context.Running = outerRunning;
             context.Tracker = outerTracker;
+            context.Busy = _outer;
             _outer = null;
             _states &= ~States.Running;
             End(context);
@@ -416,7 +424,15 @@ public abstract class Run : DispatcherObject, IDisposable
         if (HasCreated(source, context))
         {
             // A new computed value can depend on something that was there before.
-            (source as ReactiveValue)?.ReadInputs(context, this);
+            if (source is ReactiveValue { Computation: { } function })
+            {
+                for (var i = 0; i < function._count; i++)
+                {
+                    var link = function._links[i];
+                    Read(context, GetThreadOwner(link.Source!), link.Source!, link.Id);
+                }
+            }
+
             return;
         }
 
@@ -443,19 +459,35 @@ public abstract class Run : DispatcherObject, IDisposable
         }
     }
 
-    /// <summary>Makes this run depend on what another one has read.</summary>
-    internal void ReadInputsOf(ReactiveContext context, Run other) => ReadInputsOf(context, other, other._count);
-
     /// <summary>
-    /// Makes this run depend on what has led to it, when it reads a computed value whose function runs around it. It cannot depend on
-    /// this value, and has to run again when the function takes another way.
+    /// Makes this run depend on what has led to it, when it reads a computed value whose function is busy around it. It cannot depend on
+    /// this value, and has to run again when one of the functions between takes another way.
     /// </summary>
-    internal void ReadInputsOfLoop(ReactiveContext context, Run function)
+    internal void ReadInputsOfLoop(ReactiveContext context, ComputedRun function)
     {
+        var visited = new HashSet<Run>();
         for (var run = this; !ReferenceEquals(run, function);)
         {
-            run = run._outer as ComputedRun ?? function;
-            ReadInputsOf(context, run, run._cursor);
+            run = run._outer ?? function;
+            ReadStatesOf(run, run._cursor);
+        }
+
+        // What the functions have read before can depend on this run too. So the run gets no link to a computed value, which would make
+        // both keep each other among the readers of their inputs, but one to each value that a computed value is made from.
+        void ReadStatesOf(Run other, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var link = other._links[i];
+                if (link.Source is not ReactiveValue { Computation: { } input })
+                {
+                    Read(context, GetThreadOwner(link.Source!), link.Source!, link.Id);
+                }
+                else if (!input.IsBusy && visited.Add(input))
+                {
+                    ReadStatesOf(input, input._count);
+                }
+            }
         }
     }
 
@@ -483,15 +515,6 @@ public abstract class Run : DispatcherObject, IDisposable
     }
 
     internal void SetReaderIndex(int linkIndex, int readerIndex) => _links[linkIndex].ReaderIndex = readerIndex;
-
-    private void ReadInputsOf(ReactiveContext context, Run other, int count)
-    {
-        for (var i = 0; i < count; i++)
-        {
-            var link = other._links[i];
-            Read(context, GetThreadOwner(link.Source!), link.Source!, link.Id);
-        }
-    }
 
     /// <summary>Adds this run to the readers of all that it has read, or removes it there.</summary>
     private protected void SetConnected(bool isConnected)
