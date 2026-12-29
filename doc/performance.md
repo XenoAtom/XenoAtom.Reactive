@@ -29,6 +29,8 @@ Reads, writes and runs allocate nothing once a run has run for the first time. T
 
 A change costs the same with 100 and with 10,000 controls.
 
+A [listener](inspection.md#who-has-written-a-value-and-what-did-it-wake) adds about 5 ns to a write and 3 ns to each run that it wakes, and allocates nothing. Without one, a write only looks whether there is one.
+
 ## Lists
 
 | | `BindableList<T>` | `List<T>` |
