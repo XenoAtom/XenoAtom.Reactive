@@ -109,7 +109,7 @@ public sealed class Computed<T> : ReactiveValue
 
     internal override BindingAccessor GetAccessor() => Accessor.Instance;
 
-    internal override bool BringUpToDate(ReactiveContext context) => _function.BringUpToDate(context);
+    internal override bool BringUpToDate(ReactiveContext context) => base.BringUpToDate(context) && _function.BringUpToDate(context);
 
     internal override void ReadInputs(ReactiveContext context, Run run) => run.ReadInputsOf(context, _function);
 
@@ -198,7 +198,7 @@ internal abstract class ComputedRun() : Run(isConnected: false)
             return false;
         }
 
-        if (IsConnected && !IsInvalid)
+        if (IsUpToDate(context))
         {
             return true;
         }
@@ -211,7 +211,7 @@ internal abstract class ComputedRun() : Run(isConnected: false)
             return true;
         }
 
-        if (NeedsToRun(out _))
+        if (NeedsToRun(context, out _))
         {
             Start(context);
         }

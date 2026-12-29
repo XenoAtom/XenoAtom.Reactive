@@ -94,6 +94,55 @@ public sealed class LiveStateTests
     }
 
     [TestMethod]
+    public void Set_IsSeen_ThroughAComputedValue()
+    {
+        var level = new LiveState<int>(1);
+        var twice = new Computed<int>(() => level.Value * 2);
+        Assert.AreEqual(2, twice.Value);
+        level.Set(2);
+        Assert.AreEqual(4, twice.Value);
+
+        // The computed value compares its inputs, and does not read them. It must not forget what was set before the start.
+        level.Set(3);
+        TestLoop.Run(loop =>
+        {
+            var shown = 0;
+            var run = new TestRun(() => shown = twice.Value);
+            run.Update();
+            Assert.AreEqual((6, 3), (shown, level.Value));
+            TestLoop.OnOtherThread(() => level.Set(4));
+            Assert.AreEqual(1, loop.Wakes);
+            loop.Turn();
+            Assert.IsTrue(run.Update());
+            Assert.AreEqual(8, shown);
+        });
+    }
+
+    [TestMethod]
+    public void Set_AfterTheStart_WakesARunOfBefore()
+    {
+        var (level, other) = (new LiveState<int>(1), new LiveState<int>(1));
+        var twice = new Computed<int>(() => level.Value * 2);
+        var shown = 0;
+        var run = new TestRun(() => shown = twice.Value + other.Value);
+        run.Update();
+        TestLoop.Run(loop =>
+        {
+            // The run is valid, and what it has read belongs to the dispatcher from here on.
+            Assert.IsFalse(run.Update());
+            TestLoop.OnOtherThread(() => level.Set(2));
+            Assert.AreEqual(1, loop.Wakes);
+            loop.Turn();
+            Assert.IsTrue(run.Update());
+            Assert.AreEqual(5, shown);
+            TestLoop.OnOtherThread(() => other.Set(2));
+            loop.Turn();
+            Assert.IsTrue(run.Update());
+            Assert.AreEqual(6, shown);
+        });
+    }
+
+    [TestMethod]
     public void Source_FollowsTheValue() => TestLoop.Run(static loop =>
     {
         var level = new LiveState<double>(1);

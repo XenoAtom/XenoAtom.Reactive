@@ -73,7 +73,7 @@ A dispatcher is there for one run of a host. When the host stops:
 
 An object is free when it is created. Any thread can use it, one at a time, so a worker can prepare a large list.
 
-It belongs to a dispatcher as soon as a run on this dispatcher has read it. Then an access from another thread throws:
+It belongs to a dispatcher as soon as a run on this dispatcher has read it. For a run that has read it before the host started, the next `Update()` is enough. Then an access from another thread throws:
 
 ```
 This thread cannot use Service: it belongs to the dispatcher of another thread. Use Post or InvokeAsync of its

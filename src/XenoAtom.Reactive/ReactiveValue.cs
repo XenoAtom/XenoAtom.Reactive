@@ -26,9 +26,16 @@ public abstract class ReactiveValue : DispatcherObject
     /// <summary>Gets the accessor for a <see cref="Binding"/> to this value.</summary>
     internal abstract BindingAccessor GetAccessor();
 
-    /// <summary>Computes a computed value again when one of its inputs is another one.</summary>
-    /// <returns><see langword="false"/> when it is being computed right now, so that nobody can read it.</returns>
-    internal virtual bool BringUpToDate(ReactiveContext context) => true;
+    /// <summary>
+    /// Does what a read does, for a run that only compares the version: gives the value to the dispatcher that runs on this thread,
+    /// and gets the last value of one that comes from somewhere else.
+    /// </summary>
+    /// <returns><see langword="false"/> when the value is being computed right now, so that nobody can read it.</returns>
+    internal virtual bool BringUpToDate(ReactiveContext context)
+    {
+        Acquire(context);
+        return true;
+    }
 
     /// <summary>Makes a run depend on what a computed value has read.</summary>
     internal virtual void ReadInputs(ReactiveContext context, Run run)

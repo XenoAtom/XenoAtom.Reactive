@@ -66,6 +66,25 @@ public sealed class OwnershipTests
     }
 
     [TestMethod]
+    public void ComputedValue_ReadBeforeTheStart_GivesItsInputsToTheDispatcher()
+    {
+        // A run that stays keeps the computed value among the readers of its input, so that it need not compare it.
+        var state = new State<int>(1);
+        var twice = new Computed<int>(() => state.Value * 2);
+        var before = new TestRun(() => _ = twice.Value);
+        before.Update();
+        TestLoop.Run(loop =>
+        {
+            new TestRun(() => _ = twice.Value).Update();
+            TestLoop.OnOtherThread(() => Assert.ThrowsExactly<InvalidOperationException>(() => state.Value = 3));
+            state.Value = 2;
+            Assert.IsTrue(before.Update());
+        });
+        TestLoop.OnOtherThread(() => state.Value = 3);
+        Assert.AreEqual(6, twice.Value);
+    }
+
+    [TestMethod]
     public void TryAcquire_GivesAFreeObjectToOneOfTwoThreads()
     {
         var first = new TestLoop();

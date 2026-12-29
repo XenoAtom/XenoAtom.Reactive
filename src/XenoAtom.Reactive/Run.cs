@@ -148,7 +148,7 @@ public abstract class Run : DispatcherObject, IDisposable
         }
 
         // The function of a computed value could dispose the run.
-        if (!NeedsToRun(out _) || IsDisposed)
+        if (!NeedsToRun(context, out _) || IsDisposed)
         {
             return false;
         }
@@ -242,23 +242,27 @@ public abstract class Run : DispatcherObject, IDisposable
         OnInvalidated(new RunInvalidation(source, id, writer));
     }
 
+    /// <summary>
+    /// Gets a value indicating whether the run does not even have to look at its links. It has to when it is marked, when it is not
+    /// connected, because then nobody marks it, and when a dispatcher has started or stopped since: what the run has read must belong
+    /// to the one that runs.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private protected bool IsUpToDate(ReactiveContext context)
+        => (_states & (States.Connected | States.Invalid | States.Forced)) == States.Connected && BelongsTo(context);
+
     /// <summary>Gets a value indicating whether the run has to run, and makes it valid otherwise.</summary>
+    /// <param name="context">The context of the calling thread.</param>
     /// <param name="link">The first link whose value is another one.</param>
-    private protected bool NeedsToRun(out Link link)
+    private protected bool NeedsToRun(ReactiveContext context, out Link link)
     {
         link = default;
-        if ((_states & States.Forced) != 0)
-        {
-            return true;
-        }
-
-        // Nobody marks a computed value that is not connected. It has to look each time.
-        if ((_states & (States.Invalid | States.Connected)) == States.Connected)
+        if (IsUpToDate(context))
         {
             return false;
         }
 
-        if (HasNewValue(out link))
+        if ((_states & States.Forced) != 0 || HasNewValue(context, out link))
         {
             return true;
         }
@@ -271,29 +275,33 @@ public abstract class Run : DispatcherObject, IDisposable
     /// Looks for a link whose value is another one than the run has seen, in the order of the reads: what the run has read later may only
     /// make sense with the values before.
     /// </summary>
-    private bool HasNewValue(out Link newer)
+    private bool HasNewValue(ReactiveContext context, out Link newer)
     {
         _states |= States.Checking;
-        var context = ReactiveContext.Current;
         try
         {
             for (_cursor = 0; _cursor < _count; _cursor++)
             {
-                // The run may have read the value before the dispatcher has started.
                 var link = _links[_cursor];
-                if (!link.Source!.BelongsTo(context))
+                if (link.Source is not ReactiveValue value)
                 {
-                    GetThreadOwner(link.Source).Acquire(context);
+                    GetThreadOwner(link.Source!).Acquire(context);
+                }
+                else if (!value.BringUpToDate(context))
+                {
+                    // The function of the value has led here. This run has to run, and to find out that it reads itself.
+                    newer = link;
+                    return true;
                 }
 
-                // A value that is being computed has led here: this run has to run, and to find out that it reads itself.
-                if ((link.Source is ReactiveValue value && !value.BringUpToDate(context))
-                    || SourceEntry.Get(link.Source, link.Id).Version != link.Seen)
+                if (SourceEntry.Get(link.Source!, link.Id).Version != link.Seen)
                 {
                     newer = link;
                     return true;
                 }
             }
+
+            Acquire(context);
         }
         finally
         {
@@ -343,7 +351,7 @@ public abstract class Run : DispatcherObject, IDisposable
         {
             var writer = context.WriterDuringRun ?? this;
             context.WriterDuringRun = null;
-            if (!IsDisposed && NeedsToRun(out var link) && !IsDisposed)
+            if (!IsDisposed && NeedsToRun(context, out var link) && !IsDisposed)
             {
                 OnInvalidated(new RunInvalidation(link.Source, link.Id, writer));
             }

@@ -59,18 +59,16 @@ public sealed class LiveState<T> : ReactiveValue
         {
             var context = ReactiveContext.Current;
             VerifyAccess(context);
-            var wasFree = OwnerDispatcher is null;
-            if (wasFree || _state != States.Read)
+            if (context.Tracker is not null)
+            {
+                BringUpToDate(context);
+            }
+            else if (_state != States.Read || OwnerDispatcher is null)
             {
                 Receive(context);
             }
 
             TrackRead(context);
-            if (wasFree)
-            {
-                PostAfterAcquisition();
-            }
-
             return _value;
         }
     }
@@ -124,6 +122,22 @@ public sealed class LiveState<T> : ReactiveValue
     public override string? ToString() => Value?.ToString();
 
     internal override BindingAccessor GetAccessor() => Accessor.Instance;
+
+    internal override bool BringUpToDate(ReactiveContext context)
+    {
+        if (_state != States.Read || OwnerDispatcher is null)
+        {
+            Receive(context);
+        }
+
+        if (!BelongsTo(context))
+        {
+            Acquire(context);
+            PostAfterAcquisition();
+        }
+
+        return true;
+    }
 
     /// <summary>Checks that the calling thread and the current run can call <see cref="SetNow"/>.</summary>
     internal void VerifySetNow()
