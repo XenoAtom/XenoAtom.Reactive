@@ -37,7 +37,7 @@ var queue = new RunQueue(() => RequestFrame());
 
 It is called once until the next `Flush`, in the middle of a write. It must not call `Flush` itself.
 
-A run can write a value for a later one, which then runs in the same flush. When two runs keep changing what the other one reads, they would never end. After 8 rounds (`MaxRounds`) the queue leaves the run for the next flush, `Flush` returns `false`, and `LoopDetected` says how it came to this:
+A run can write a value for a later one, which then runs in the same flush. When two runs keep changing what the other one reads, they would never end. After 8 rounds (`MaxRounds`) the queue leaves the run for the next flush, and `Flush` returns `false`. The queue does not ask for that flush, because a loop would keep the app busy for ever: ask for it yourself when you want to go on. `LoopDetected` says how it came to this:
 
 ```
 Measure Label does not settle:

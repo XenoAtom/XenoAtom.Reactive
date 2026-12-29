@@ -122,6 +122,45 @@ public sealed class RunQueueTests
     }
 
     [TestMethod]
+    public void Rounds_AreTheRunsOfARun_NotTheLooksAtItsValues()
+    {
+        // The computed value is equal for 1, 2 and 3, so the reader runs three times: for 0, 1 and -1.
+        var queue = new RunQueue { MaxRounds = 3 };
+        var state = new State<int>(0);
+        var isPositive = new Computed<bool>(() => state.Value > 0);
+        var shown = new List<bool>();
+        queue.Add(() => shown.Add(isPositive.Value));
+        foreach (var value in (int[])[1, 2, 3, -1])
+        {
+            queue.Add(() => state.Value = value, order: 1);
+        }
+
+        Assert.IsTrue(queue.Flush());
+        CollectionAssert.AreEqual(new[] { false, true, false }, shown);
+    }
+
+    [TestMethod]
+    public void PostponedRun_DoesNotAskForAFlush()
+    {
+        // A loop would keep the app busy for ever. Whoever calls Flush can decide.
+        var requests = 0;
+        var queue = new RunQueue(() => requests++) { MaxRounds = 2 };
+        var (first, second) = (new State<int>(0), new State<int>(0));
+        queue.Add(() => second.Value = first.Value + 1);
+        queue.Add(() => first.Value = second.Value + 1);
+        Assert.IsFalse(queue.Flush());
+        Assert.IsFalse(queue.IsEmpty);
+        Assert.AreEqual(1, requests);
+
+        // It comes with the next change of anything.
+        var other = 0;
+        queue.Add(() => other++);
+        Assert.AreEqual(2, requests);
+        Assert.IsFalse(queue.Flush());
+        Assert.AreEqual(1, other);
+    }
+
+    [TestMethod]
     public void Flush_InARun_Throws()
     {
         var queue = new RunQueue();

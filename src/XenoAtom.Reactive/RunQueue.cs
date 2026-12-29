@@ -71,7 +71,9 @@ public sealed class RunQueue
     /// Gets how often a run can run in one <see cref="Flush"/>. By default 8.
     /// </summary>
     /// <remarks>
-    /// Then the run stays as it is until the next flush, so that a frame can go on. It is raised as <see cref="LoopDetected"/>.
+    /// Then the run stays as it is until the next flush, so that a frame can go on. It is raised as <see cref="LoopDetected"/>. The queue
+    /// does not ask for the next flush because of it: a loop would keep the app busy. <see cref="Flush"/> returns <see langword="false"/>
+    /// for whoever wants to call it again.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is less than 1.</exception>
     public int MaxRounds
@@ -184,8 +186,11 @@ public sealed class RunQueue
                     continue;
                 }
 
-                run.Flush = (_flushes, rounds + 1);
-                run.Update();
+                // When nothing that it has read is another value, the run does not run, and this is no round.
+                if (run.Update())
+                {
+                    run.Flush = (_flushes, rounds + 1);
+                }
             }
 
             isDone = true;
