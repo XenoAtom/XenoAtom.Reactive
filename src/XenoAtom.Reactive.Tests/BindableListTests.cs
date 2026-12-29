@@ -378,6 +378,94 @@ public sealed class BindableListTests
     }
 
     [TestMethod]
+    public void SynchronizeTo_WhileTheListChanges_LosesNothing()
+    {
+        // In the middle of AddRange, before the change is over.
+        var hooks = new Hooks();
+        var (results, position, calls) = (new List<string>(), 0L, 0);
+        Synchronize(static item => item);
+        hooks.Hook = () =>
+        {
+            Synchronize(static item => item);
+            Assert.AreEqual(0, results.Count);
+            calls++;
+        };
+        hooks.AddRange("a", "b", "c");
+        Assert.AreEqual(3, calls);
+        hooks.Hook = null;
+        Synchronize(static item => item);
+        Assert.AreEqual("a b c", string.Join(' ', results));
+
+        // In the function that creates an object.
+        hooks.Add("d");
+        hooks.Add("e");
+        Synchronize(item =>
+        {
+            if (item == "d")
+            {
+                hooks.RemoveAt(4);
+                hooks.Insert(0, "x");
+            }
+
+            return item;
+        });
+        Synchronize(static item => item);
+        Assert.AreEqual("x a b c d", string.Join(' ', results));
+
+        void Synchronize(Func<string, string> create) => hooks.SynchronizeTo(results, ref position, create, static _ => { });
+    }
+
+    [TestMethod]
+    public void SynchronizeTo_KeepsNoObject_WhenAFunctionThrows()
+    {
+        var list = new BindableList<int> { 1, 2, 3 };
+        var (results, position) = (new List<int>(), 0L);
+        var alive = new List<int>();
+        var bad = 3;
+        Assert.ThrowsExactly<FormatException>(Synchronize);
+        Assert.IsEmpty(alive);
+        Assert.IsEmpty(results);
+        bad = 0;
+        Synchronize();
+        CollectionAssert.AreEqual(new[] { 1, 2, 3 }, alive);
+
+        // Only the new ones go when a function throws, and all that have to go when one of them throws.
+        bad = 5;
+        list.AddRange(4, 5);
+        Assert.ThrowsExactly<FormatException>(Synchronize);
+        CollectionAssert.AreEqual(new[] { 1, 2, 3 }, alive);
+        bad = 1;
+        list.RemoveRange(0, 2);
+        Assert.ThrowsExactly<FormatException>(Synchronize);
+        CollectionAssert.AreEqual(new[] { 3, 4, 5 }, alive);
+        CollectionAssert.AreEqual(alive, results);
+        Synchronize();
+
+        void Synchronize() => list.SynchronizeTo(results, ref position, Create, Remove);
+
+        int Create(int item)
+        {
+            ThrowIfBad(item);
+            alive.Add(item);
+            return item;
+        }
+
+        void Remove(int item)
+        {
+            Assert.IsTrue(alive.Remove(item));
+            ThrowIfBad(item);
+        }
+
+        void ThrowIfBad(int item)
+        {
+            if (item == bad)
+            {
+                throw new FormatException();
+            }
+        }
+    }
+
+    [TestMethod]
     public void DerivedClass_KnowsItsItems()
     {
         var list = new Children { "a", "b" };

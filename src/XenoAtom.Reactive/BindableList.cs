@@ -6,6 +6,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Reactive;
@@ -142,29 +143,24 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
         }
 
         var context = BeginChange();
-        var version = Entry.Version;
-        var index = _items.Count;
         var count = 0;
-        _items.Capacity = index + items.Length;
         try
         {
+            // All of them before the first one is added: nobody can see an item that no change has told about.
             foreach (var item in items)
             {
                 CallOnAdding(item);
-                _items.Add(item);
                 count++;
             }
         }
         finally
         {
-            // The items before one that is refused are in the list.
+            // The items before one that is refused are added.
             if (count > 0)
             {
-                if (version != Entry.Version)
-                {
-                    ForgetHistory();
-                }
-
+                var index = _items.Count;
+                _items.UnsafeSetCount(index + count);
+                items[..count].CopyTo(_items.AsSpan()[index..]);
                 EndChange(context, new ListChange(ListChangeKind.Insert, index, count, index));
             }
         }
@@ -359,7 +355,9 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     /// <param name="create">Creates the object of a new item.</param>
     /// <param name="remove">Called with each object whose item is gone, after <paramref name="results"/> has changed.</param>
     /// <remarks>
-    /// When <paramref name="create"/> throws, <paramref name="results"/> stays as it is, and the next call starts from there.
+    /// When <paramref name="create"/> throws, <paramref name="results"/> stays as it is, and the next call starts from there. The objects
+    /// that this call has created are given to <paramref name="remove"/>. An exception of <paramref name="remove"/> comes out when all
+    /// objects are removed.
     /// </remarks>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The list belongs to another thread.</exception>
@@ -375,35 +373,41 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
             return;
         }
 
+        // Creating an object runs code of others, which can change this list. The items of now belong to the new position.
+        var items = _items.AsSpan().ToArray();
+        var old = results.ToArray();
+
         // For each item its index in the results, or -1 for a new one.
-        var origins = isKnown ? GetOrigins(results.Count, changes) : [.. Enumerable.Repeat(-1, _items.Count)];
-        var updated = new TResult[origins.Count];
-        var isUsed = new bool[results.Count];
-        for (var i = 0; i < updated.Length; i++)
+        var origins = isKnown ? GetOrigins(old.Length, changes) : [.. Enumerable.Repeat(-1, items.Length)];
+        var updated = new TResult[items.Length];
+        var isUsed = new bool[old.Length];
+        var count = 0;
+        try
         {
-            var origin = origins[i];
-            if (origin < 0)
+            for (; count < updated.Length; count++)
             {
-                updated[i] = create(_items[i]);
-            }
-            else
-            {
-                updated[i] = results[origin];
-                isUsed[origin] = true;
+                var origin = origins[count];
+                if (origin < 0)
+                {
+                    updated[count] = create(items[count]);
+                }
+                else
+                {
+                    updated[count] = old[origin];
+                    isUsed[origin] = true;
+                }
             }
         }
+        catch
+        {
+            RemoveAll(updated.Take(count).Where((_, index) => origins[index] < 0), remove);
+            throw;
+        }
 
-        var old = results.ToArray();
         results.Clear();
         results.AddRange(updated);
         position = newPosition;
-        for (var i = 0; i < old.Length; i++)
-        {
-            if (!isUsed[i])
-            {
-                remove(old[i]);
-            }
-        }
+        RemoveAll(old.Where((_, index) => !isUsed[index]), remove)?.Throw();
     }
 
     /// <summary>
@@ -443,6 +447,25 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     {
         TrackRead(ReactiveContext.Current);
         return ref _items;
+    }
+
+    /// <summary>Gives objects to a function that removes them, and returns its first exception: one must not keep the others.</summary>
+    private static ExceptionDispatchInfo? RemoveAll<TResult>(IEnumerable<TResult> results, Action<TResult> remove)
+    {
+        ExceptionDispatchInfo? exception = null;
+        foreach (var result in results)
+        {
+            try
+            {
+                remove(result);
+            }
+            catch (Exception e)
+            {
+                exception ??= ExceptionDispatchInfo.Capture(e);
+            }
+        }
+
+        return exception;
     }
 
     private static List<int> GetOrigins(int count, ReadOnlySpan<ListChange> changes)
@@ -518,13 +541,6 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
         }
 
         NotifyChanged(context);
-    }
-
-    /// <summary>Makes everybody read all items the next time.</summary>
-    private void ForgetHistory()
-    {
-        _changes.Clear();
-        _position++;
     }
 
     private void AddToHistory(ListChange change)
