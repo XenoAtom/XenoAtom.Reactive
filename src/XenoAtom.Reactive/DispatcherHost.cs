@@ -265,21 +265,26 @@ public abstract class DispatcherHost
 
         if (needsWake)
         {
-            try
-            {
-                Wake();
-            }
-            catch
-            {
-                lock (_lock)
-                {
-                    _hasFailedToWake = true;
-                }
-
-                throw;
-            }
+            WakeForPost();
         }
 
         return true;
+    }
+
+    private void WakeForPost()
+    {
+        try
+        {
+            Wake();
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                _hasFailedToWake = true;
+            }
+
+            throw;
+        }
     }
 }

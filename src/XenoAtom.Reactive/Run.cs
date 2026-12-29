@@ -280,17 +280,22 @@ public abstract class Run : DispatcherObject, IDisposable
             {
                 var link = _links[_cursor];
                 var isReadable = true;
-                if (link.Source is ReactiveValue value)
+                int version;
+                if (link.Source!.GetType() == typeof(BindableTable))
                 {
-                    isReadable = value.BringUpToDate(context);
+                    var table = Unsafe.As<BindableTable>(link.Source);
+                    table.ThreadOwner.Acquire(context);
+                    version = table.GetEntry(link.Id).Version;
                 }
                 else
                 {
-                    GetThreadOwner(link.Source!).Acquire(context);
+                    var value = Unsafe.As<ReactiveValue>(link.Source);
+                    isReadable = value.BringUpToDate(context);
+                    version = value.Entry.Version;
                 }
 
                 // The function of a value that cannot be read has led here. This run has to run, and to find out that it reads itself.
-                if (!isReadable || SourceEntry.Get(link.Source!, link.Id).Version != link.Seen)
+                if (!isReadable || version != link.Seen)
                 {
                     newer = link;
                     _states |= States.Invalid;
