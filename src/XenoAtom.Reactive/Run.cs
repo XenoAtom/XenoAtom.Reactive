@@ -452,6 +452,8 @@ public abstract class Run : DispatcherObject, IDisposable
         }
 
         // The last run that has read the value is another one. When it has run inside of this one, this one may have a link all the same.
+        // Two cases are left out, because they need a search for each value, and a second link changes no result: a link of the last run
+        // further behind, and a computed value that no run reads, which is not among the readers of its inputs.
         if (context.Clock == _start || !HasReadInThisRun(source, id))
         {
             AddLink(source, id, ref entry, hint);

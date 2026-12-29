@@ -425,7 +425,10 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     /// <summary>
     /// Called before an item is removed. By default nothing happens.
     /// </summary>
-    /// <remarks>It must not change this list: the change that has called it would throw.</remarks>
+    /// <remarks>
+    /// It must not change this list: the change that has called it would throw. It should not throw either: the list stays as it is then,
+    /// but this method was called for the items before in the same change, and <see cref="OnAdding"/> for the one that replaces the item.
+    /// </remarks>
     /// <param name="item">The item.</param>
     protected virtual void OnRemoving(T item)
     {

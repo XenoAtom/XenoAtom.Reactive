@@ -69,6 +69,7 @@ Two objects are never mixed up, also when their class overrides `Equals`.
 ## Records
 
 - A copy of a record, as in `service with { Limit = 1 }`, has its own readers. The copy reads the values of the original without recording it in a run.
+- A copy of a record that a run has read keeps the original in memory, until a bindable property of the copy is written or a run reads one.
 - A computed value can make such a copy. The compiler does not tell when it makes one, so a write in a run that only reads throws only for a record that a run has read before.
 - Do not bind the properties of a record. The compiler copies and compares fields, and a property that follows another one does not use its field: a copy, `==` and `GetHashCode()` see the value from before the binding.
 

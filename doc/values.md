@@ -78,7 +78,7 @@ else
 > [!WARNING]
 > The indexes of a change belong to the time of this change, and the list has only its last items. Use the changes to move what you have, and read new items from the list when all changes are applied.
 
-A class can derive from `BindableList<T>` and override `OnAdding` and `OnRemoving`, for example to give each item a parent. An exception in `OnAdding` refuses the item. The two methods must not change the list itself.
+A class can derive from `BindableList<T>` and override `OnAdding` and `OnRemoving`, for example to give each item a parent. An exception in `OnAdding` refuses the item. `OnRemoving` should not throw: the list stays as it is then, but other items of the same change may know already that they go. The two methods must not change the list itself.
 
 ## LiveState
 
