@@ -157,6 +157,9 @@ public sealed class LiveState<T> : ReactiveValue
         {
             _next = value;
             _hasNext = false;
+
+            // The next value comes in a turn of the loop again, also when nobody has read the last one.
+            _state = States.Read;
         }
 
         if (!AreEqual(_value, value))

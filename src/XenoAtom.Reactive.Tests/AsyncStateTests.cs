@@ -204,6 +204,38 @@ public sealed class AsyncStateTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Value_AndIsLoading_ChangeTogether(bool readsIsLoading) => TestLoop.Run(loop =>
+    {
+        // A run reads one of them only. The other one must not be ahead of it.
+        var log = Create(out var loads);
+        var run = new TestRun(() => _ = readsIsLoading ? log.IsLoading : log.Value.IsLoading);
+        run.Update();
+        TestLoop.OnOtherThread(() => loads[0].Source.SetResult("first"));
+        Assert.AreEqual(("loading", true), (Describe(log.Value), log.IsLoading));
+        loop.Turn();
+        Assert.AreEqual(("first", false), (Describe(log.Value), log.IsLoading));
+
+        loop.Turn();
+        log.Reload();
+        run.Update();
+        TestLoop.OnOtherThread(() => loads[1].Source.SetResult("second"));
+        Assert.IsTrue(log.IsLoading);
+        loop.Turn();
+        Assert.AreEqual(("second", false), (Describe(log.Value), log.IsLoading));
+
+        // Both belong to the thread of the run.
+        TestLoop.OnOtherThread(() =>
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => _ = log.Value);
+            Assert.ThrowsExactly<InvalidOperationException>(() => _ = log.IsLoading);
+            Assert.ThrowsExactly<InvalidOperationException>(log.Reload);
+            Assert.ThrowsExactly<InvalidOperationException>(log.Dispose);
+        });
+    });
+
+    [TestMethod]
     public void IsLoading_StartsTheLoad()
     {
         var log = Create(out var loads);

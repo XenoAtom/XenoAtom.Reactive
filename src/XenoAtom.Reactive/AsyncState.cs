@@ -123,11 +123,22 @@ public sealed class AsyncState<T> : IDisposable
 
     private void Start()
     {
-        _value.VerifyAccess();
+        var context = ReactiveContext.Current;
+        _value.VerifyAccess(context);
         if (!_isStarted && !_isDisposed)
         {
             _isStarted = true;
             Load();
+        }
+
+        if (context.Tracker is not null && !_value.BelongsTo(context))
+        {
+            // A run reads one of the two, and both belong to its dispatcher: they change together, in a turn of the loop.
+            lock (_lock)
+            {
+                _value.BringUpToDate(context);
+                _isLoading.BringUpToDate(context);
+            }
         }
     }
 
