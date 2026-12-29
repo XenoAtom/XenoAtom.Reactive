@@ -1,3 +1,7 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
 using XenoAtom.Reactive;
 
 /// <summary>A control in a tree: a run of it reads three properties of its own, one of its parent, and two that all controls read.</summary>
