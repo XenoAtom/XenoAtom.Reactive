@@ -376,11 +376,11 @@ public sealed class AsyncState<T> : IDisposable
             VerifyWrite(context, isCorrected: false);
         }
 
-        internal override bool BringUpToDate(ReactiveContext context)
+        internal override bool BringUpToDate(ReactiveContext context, Run? outer)
         {
             // A run has read one of the two before a dispatcher has started. Both go to the dispatcher.
             state.BringUpToDate(context, acquires: true);
-            return base.BringUpToDate(context);
+            return base.BringUpToDate(context, outer);
         }
 
         internal override BindingAccessor GetAccessor() => Accessor.Instance;

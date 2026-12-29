@@ -64,7 +64,7 @@ public sealed class LiveState<T> : ReactiveValue
             VerifyAccess(context);
             if (context.Tracker is not null)
             {
-                BringUpToDate(context);
+                BringUpToDate(context, context.Running);
             }
             else if (_state != States.Read || OwnerDispatcher is null)
             {
@@ -126,7 +126,7 @@ public sealed class LiveState<T> : ReactiveValue
 
     internal override BindingAccessor GetAccessor() => Accessor.Instance;
 
-    internal override bool BringUpToDate(ReactiveContext context)
+    internal override bool BringUpToDate(ReactiveContext context, Run? outer)
     {
         if (_state != States.Read || OwnerDispatcher is null)
         {

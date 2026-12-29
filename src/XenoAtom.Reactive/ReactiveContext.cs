@@ -38,9 +38,6 @@ internal sealed class ReactiveContext
     /// <summary>The innermost run that is running, also while its reads are not tracked.</summary>
     public Run? Running;
 
-    /// <summary>The innermost run that is running or that looks at its links. What starts now was started for it.</summary>
-    public Run? Busy;
-
     /// <summary>The dispatcher of this thread, as long as a host runs on it.</summary>
     public Dispatcher? Dispatcher;
 
@@ -109,14 +106,13 @@ internal sealed class ReactiveContext
         private readonly ReactiveContext _context;
         private readonly Run? _running;
         private readonly Run? _tracker;
-        private readonly Run? _busy;
 
         public OutsideScope(ReactiveContext context)
         {
-            (_context, _running, _tracker, _busy) = (context, context.Running, context.Tracker, context.Busy);
-            (context.Running, context.Tracker, context.Busy) = (null, null, null);
+            (_context, _running, _tracker) = (context, context.Running, context.Tracker);
+            (context.Running, context.Tracker) = (null, null);
         }
 
-        public void Dispose() => (_context.Running, _context.Tracker, _context.Busy) = (_running, _tracker, _busy);
+        public void Dispose() => (_context.Running, _context.Tracker) = (_running, _tracker);
     }
 }

@@ -33,8 +33,10 @@ public abstract class ReactiveValue : DispatcherObject
     /// Does what a read does, for a run that only compares the version: gives the value to the dispatcher that runs on this thread,
     /// and gets the last value of one that comes from somewhere else.
     /// </summary>
+    /// <param name="context">The context of the calling thread.</param>
+    /// <param name="outer">The run that needs the value.</param>
     /// <returns><see langword="false"/> when the value is being computed right now, so that nobody can read it.</returns>
-    internal virtual bool BringUpToDate(ReactiveContext context)
+    internal virtual bool BringUpToDate(ReactiveContext context, Run? outer)
     {
         Acquire(context);
         return true;

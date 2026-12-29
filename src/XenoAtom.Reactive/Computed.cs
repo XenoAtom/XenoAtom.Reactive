@@ -54,7 +54,7 @@ public sealed class Computed<T> : ReactiveValue
         {
             var context = ReactiveContext.Current;
             VerifyAccess(context);
-            if (!_function.BringUpToDate(context))
+            if (!_function.BringUpToDate(context, context.Running))
             {
                 context.Tracker?.ReadInputsOfLoop(context, _function);
                 ThrowReadsItself();
@@ -75,7 +75,7 @@ public sealed class Computed<T> : ReactiveValue
     {
         var context = ReactiveContext.Current;
         VerifyAccess(context);
-        if (!_function.BringUpToDate(context))
+        if (!_function.BringUpToDate(context, context.Running))
         {
             ThrowReadsItself();
         }
@@ -109,7 +109,8 @@ public sealed class Computed<T> : ReactiveValue
 
     internal override BindingAccessor GetAccessor() => Accessor.Instance;
 
-    internal override bool BringUpToDate(ReactiveContext context) => base.BringUpToDate(context) && _function.BringUpToDate(context);
+    internal override bool BringUpToDate(ReactiveContext context, Run? outer)
+        => base.BringUpToDate(context, outer) && _function.BringUpToDate(context, outer);
 
     internal override ComputedRun Computation => _function;
 
@@ -196,8 +197,10 @@ internal abstract class ComputedRun() : Run(isConnected: false)
     public void Connect(bool isConnected) => SetConnected(isConnected);
 
     /// <summary>Computes the value again when one of its inputs is another one.</summary>
+    /// <param name="context">The context of the calling thread.</param>
+    /// <param name="outer">The run that needs the value: it is running or looks at its links.</param>
     /// <returns><see langword="false"/> when the function is running: it reads its own value.</returns>
-    public bool BringUpToDate(ReactiveContext context)
+    public bool BringUpToDate(ReactiveContext context, Run? outer)
     {
         if (IsBusy)
         {
@@ -219,19 +222,22 @@ internal abstract class ComputedRun() : Run(isConnected: false)
             return true;
         }
 
-        // From here on the function belongs to the dispatcher with its inputs, also when no run reads the value.
-        Value.Acquire(context);
+        // From here on the function belongs to the dispatcher with its inputs, and so does the value, also when no run reads it.
+        if (!BelongsTo(context))
+        {
+            Value.Acquire(context);
+        }
 
         // After the start of a dispatcher a value that was valid can turn out not to be: its other readers do not know it yet.
         var wasValid = IsConnected && !IsInvalid;
-        if (NeedsToRun(context, out var link))
+        if (NeedsToRun(context, outer, out var link))
         {
             if (wasValid)
             {
                 OnInvalidated(new RunInvalidation(link.Source, link.Id, writer: null));
             }
 
-            Start(context);
+            Start(context, outer);
         }
 
         _checkedAt = context.Dispatcher is null ? -1 : changes;

@@ -59,7 +59,7 @@ public abstract class Run : DispatcherObject, IDisposable
     private States _states;
     private long _start;
 
-    // While this run is busy: the run that it was started for, which runs or looks at its links.
+    // While this run is busy: the run that needs it, which is running or looks at its links.
     private Run? _outer;
 
     /// <summary>
@@ -150,12 +150,13 @@ public abstract class Run : DispatcherObject, IDisposable
         }
 
         // The function of a computed value could dispose the run.
-        if (!NeedsToRun(context, out _) || IsDisposed)
+        var outer = context.Running;
+        if (!NeedsToRun(context, outer, out _) || IsDisposed)
         {
             return false;
         }
 
-        Start(context);
+        Start(context, outer);
         return true;
     }
 
@@ -259,18 +260,19 @@ public abstract class Run : DispatcherObject, IDisposable
 
     /// <summary>Gets a value indicating whether the run has to run, and makes it valid otherwise.</summary>
     /// <param name="context">The context of the calling thread.</param>
+    /// <param name="outer">The run that needs this one: it is running or looks at its links.</param>
     /// <param name="link">The first link whose value is another one.</param>
-    private protected bool NeedsToRun(ReactiveContext context, out Link link)
+    private protected bool NeedsToRun(ReactiveContext context, Run? outer, out Link link)
     {
         link = default;
-        return !IsUpToDate(context) && ((_states & States.Forced) != 0 || HasNewValue(context, out link));
+        return !IsUpToDate(context) && ((_states & States.Forced) != 0 || HasNewValue(context, outer, out link));
     }
 
     /// <summary>
     /// Looks for a link whose value is another one than the run has seen, in the order of the reads: what the run has read later may only
     /// make sense with the values before.
     /// </summary>
-    private bool HasNewValue(ReactiveContext context, out Link newer)
+    private bool HasNewValue(ReactiveContext context, Run? outer, out Link newer)
     {
         // Before anything changes: another thread must not get to the state of a run that is in use.
         Acquire(context);
@@ -279,8 +281,7 @@ public abstract class Run : DispatcherObject, IDisposable
         // run has looked at already.
         _states = (_states & ~States.Invalid) | States.Checking;
         var changes = context.Changes;
-        _outer = context.Busy;
-        context.Busy = this;
+        _outer = outer;
         newer = default;
         try
         {
@@ -298,7 +299,7 @@ public abstract class Run : DispatcherObject, IDisposable
                 else
                 {
                     var value = Unsafe.As<ReactiveValue>(link.Source);
-                    isReadable = value.BringUpToDate(context);
+                    isReadable = value.BringUpToDate(context, this);
                     version = value.Entry.Version;
                 }
 
@@ -322,7 +323,6 @@ public abstract class Run : DispatcherObject, IDisposable
         }
         finally
         {
-            context.Busy = _outer;
             _outer = null;
             _states &= ~States.Checking;
             if (IsDisposed)
@@ -333,17 +333,16 @@ public abstract class Run : DispatcherObject, IDisposable
     }
 
     /// <summary>Runs, and records what is read.</summary>
-    private protected void Start(ReactiveContext context)
+    private protected void Start(ReactiveContext context, Run? outer)
     {
         Acquire(context);
         var (outerRunning, outerTracker) = (context.Running, context.Tracker);
-        _outer = context.Busy;
+        _outer = outer;
         _cursor = 0;
         _start = ++context.Clock;
         _states = (_states & ~(States.Invalid | States.Forced)) | States.Running;
         context.Running = this;
         context.Tracker = this;
-        context.Busy = this;
         try
         {
             Execute();
@@ -352,14 +351,13 @@ public abstract class Run : DispatcherObject, IDisposable
         {
             context.Running = outerRunning;
             context.Tracker = outerTracker;
-            context.Busy = _outer;
             _outer = null;
             _states &= ~States.Running;
-            End(context);
+            End(context, outer);
         }
     }
 
-    private void End(ReactiveContext context)
+    private void End(ReactiveContext context, Run? outer)
     {
         // What the last run has read and this one has not.
         RemoveLinks(IsDisposed ? 0 : _cursor);
@@ -368,7 +366,7 @@ public abstract class Run : DispatcherObject, IDisposable
         if (IsInvalid)
         {
             var writer = context.TakeWriterDuringRun(this);
-            if (!IsDisposed && NeedsToRun(context, out var link) && !IsDisposed)
+            if (!IsDisposed && NeedsToRun(context, outer, out var link) && !IsDisposed)
             {
                 OnInvalidated(new RunInvalidation(link.Source, link.Id, writer));
             }
