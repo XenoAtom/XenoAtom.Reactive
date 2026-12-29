@@ -103,6 +103,13 @@ public sealed class LiveStateTests
         Assert.AreEqual(4, twice.Value);
 
         // The computed value compares its inputs, and does not read them. It must not forget what was set before the start.
+        var before = new TestRun(() => _ = twice.Value);
+        level.Set(3);
+        before.Update();
+        before.Dispose();
+        level.Set(2);
+        before = new TestRun(() => _ = twice.Value);
+        before.Update();
         level.Set(3);
         TestLoop.Run(loop =>
         {
@@ -110,6 +117,7 @@ public sealed class LiveStateTests
             var run = new TestRun(() => shown = twice.Value);
             run.Update();
             Assert.AreEqual((6, 3), (shown, level.Value));
+            Assert.IsTrue(before.IsInvalid);
             TestLoop.OnOtherThread(() => level.Set(4));
             Assert.AreEqual(1, loop.Wakes);
             loop.Turn();
@@ -143,21 +151,6 @@ public sealed class LiveStateTests
     }
 
     [TestMethod]
-    public void Source_FollowsTheValue() => TestLoop.Run(static loop =>
-    {
-        var level = new LiveState<double>(1);
-        var slider = new Slider();
-        slider.Bind.Value.BindTo(level);
-        var run = new TestRun(() => _ = slider.Value);
-        run.Update();
-        TestLoop.OnOtherThread(() => level.Set(2));
-        loop.Turn();
-        Assert.IsTrue(run.Update());
-        Assert.AreEqual(2, slider.Value);
-        Assert.ThrowsExactly<InvalidOperationException>(() => slider.Value = 3);
-    });
-
-    [TestMethod]
     public void Set_OfAValueThatCannotBeCompared_IsAChange()
     {
         var picky = new LiveState<Picky>(new Picky(1));
@@ -177,6 +170,21 @@ public sealed class LiveStateTests
             Assert.AreEqual(Picky.Bad, shown);
         });
     }
+
+    [TestMethod]
+    public void Source_FollowsTheValue() => TestLoop.Run(static loop =>
+    {
+        var level = new LiveState<double>(1);
+        var slider = new Slider();
+        slider.Bind.Value.BindTo(level);
+        var run = new TestRun(() => _ = slider.Value);
+        run.Update();
+        TestLoop.OnOtherThread(() => level.Set(2));
+        loop.Turn();
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual(2, slider.Value);
+        Assert.ThrowsExactly<InvalidOperationException>(() => slider.Value = 3);
+    });
 
     [TestMethod]
     public void LastValue_IsAlwaysShown_WithManyWriters()

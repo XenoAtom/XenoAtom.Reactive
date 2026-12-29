@@ -337,6 +337,76 @@ public sealed class RunTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Change_WhileTheRunLooksAtItsValues_IsNotLost(bool isComputed)
+    {
+        // The run has compared the first value already when the second one is computed, which starts the loader.
+        var first = new State<int>(1);
+        var twice = new Computed<int>(() => first.Value * 2);
+        var isOn = new State<bool>(false);
+        var loader = new AsyncState<int>(_ =>
+        {
+            first.Value = 2;
+            return Task.FromResult(0);
+        });
+        var second = new Computed<int>(() => isOn.Value && loader.IsLoading ? 1 : 0);
+        var shown = 0;
+        var queue = new RunQueue();
+        var run = queue.Add(() => shown = (isComputed ? twice.Value : first.Value) + second.Value);
+        queue.Flush();
+        isOn.Value = true;
+        queue.Flush();
+        Assert.AreEqual((isComputed ? 4 : 2, false), (shown, run.IsInvalid));
+    }
+
+    [TestMethod]
+    public void Invalidate_WhileTheRunLooksAtItsValues_IsNotLost()
+    {
+        var state = new State<int>(1);
+        TestRun? run = null;
+        var isPositive = new Computed<bool>(() =>
+        {
+            if (state.Value > 1)
+            {
+                run!.Invalidate();
+            }
+
+            return state.Value > 0;
+        });
+        run = new TestRun(() => _ = isPositive.Value);
+        run.Update();
+        state.Value = 2;
+        Assert.IsTrue(run.Update());
+        Assert.AreEqual((2, false), (run.Count, run.IsInvalid));
+    }
+
+    [TestMethod]
+    public void Exception_WhileTheRunLooksAtItsValues_IsTriedAgainAfterAChange()
+    {
+        var (shared, own) = (new State<int>(1), new State<int>(1));
+        var queue = new RunQueue();
+        var shown = 0;
+        var run = queue.Add(() => shown = shared.Value + own.Value);
+        queue.Flush();
+        TestLoop.Run(loop =>
+        {
+            // Now the first value belongs to another thread.
+            new TestRun(() => _ = shared.Value).Update();
+            TestLoop.OnOtherThread(() =>
+            {
+                own.Value = 2;
+                Assert.ThrowsExactly<InvalidOperationException>(() => queue.Flush());
+            });
+        });
+        Assert.IsTrue(run.IsInvalid);
+        Assert.IsTrue(queue.IsEmpty);
+        own.Value = 3;
+        queue.Flush();
+        Assert.AreEqual((4, false), (shown, run.IsInvalid));
+    }
+
+    [TestMethod]
     public void Dispose_EndsAllDependencies()
     {
         var state = new State<int>(1);

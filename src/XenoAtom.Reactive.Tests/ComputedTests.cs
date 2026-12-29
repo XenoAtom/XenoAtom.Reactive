@@ -311,6 +311,25 @@ public sealed class ComputedTests
         Assert.AreEqual(3, source.GetValue());
     }
 
+    [TestMethod]
+    public void Input_ThatChangesAfterItWasRead_IsNotLost() => WithAndWithoutLoop(static () =>
+    {
+        // The loader of an AsyncState runs outside of runs, so it can write what the function has just read.
+        var state = new State<int>(1);
+        var loader = new AsyncState<int>(_ =>
+        {
+            state.Value = 2;
+            return Task.FromResult(0);
+        });
+        var computed = new Computed<int>(() => state.Value + (loader.IsLoading ? 10 : 0));
+        var shown = 0;
+        var run = new TestRun(() => shown = computed.Value);
+        run.Update();
+        Assert.IsTrue(run.IsInvalid);
+        run.Update();
+        Assert.AreEqual((2, 2, false), (shown, computed.Value, run.IsInvalid));
+    });
+
     /// <summary>A loop allows a shortcut for values without readers, so both ways need the same results.</summary>
     private static void WithAndWithoutLoop(Action test)
     {

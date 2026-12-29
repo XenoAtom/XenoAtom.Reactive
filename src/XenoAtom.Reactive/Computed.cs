@@ -212,8 +212,15 @@ internal abstract class ComputedRun() : Run(isConnected: false)
             return true;
         }
 
-        if (NeedsToRun(context, out _))
+        // After the start of a dispatcher a value that was valid can turn out not to be: its other readers do not know it yet.
+        var wasValid = IsConnected && !IsInvalid;
+        if (NeedsToRun(context, out var link))
         {
+            if (wasValid)
+            {
+                OnInvalidated(new RunInvalidation(link.Source, link.Id, writer: null));
+            }
+
             Start(context);
         }
 

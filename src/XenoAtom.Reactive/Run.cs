@@ -35,7 +35,7 @@ public abstract class Run : DispatcherObject, IDisposable
     {
         None,
 
-        /// <summary>Something that the run has read may be another value.</summary>
+        /// <summary>Something that the run has read may be another value. Whoever has the run was told, and is not told again.</summary>
         Invalid = 1,
 
         /// <summary>The run has to run even if it has read the same values.</summary>
@@ -82,7 +82,7 @@ public abstract class Run : DispatcherObject, IDisposable
     /// <summary>
     /// Gets a value indicating whether the run has to run: it never did, or something that it has read may be another value.
     /// </summary>
-    public bool IsInvalid => (_states & States.Invalid) != 0;
+    public bool IsInvalid => (_states & (States.Invalid | States.Forced)) != 0;
 
     /// <summary>
     /// Gets a value indicating whether the run runs.
@@ -232,10 +232,14 @@ public abstract class Run : DispatcherObject, IDisposable
         }
 
         _states |= States.Invalid;
-        if (IsRunning)
+        if (IsBusy)
         {
-            // It may read the value only now. The versions decide at the end.
-            ReactiveContext.Current.WriterDuringRun = writer;
+            // It may read the value only now, or look at it now. The versions decide at the end.
+            if (IsRunning)
+            {
+                ReactiveContext.Current.WriterDuringRun = writer;
+            }
+
             return;
         }
 
@@ -257,18 +261,7 @@ public abstract class Run : DispatcherObject, IDisposable
     private protected bool NeedsToRun(ReactiveContext context, out Link link)
     {
         link = default;
-        if (IsUpToDate(context))
-        {
-            return false;
-        }
-
-        if ((_states & States.Forced) != 0 || HasNewValue(context, out link))
-        {
-            return true;
-        }
-
-        _states &= ~States.Invalid;
-        return false;
+        return !IsUpToDate(context) && ((_states & States.Forced) != 0 || HasNewValue(context, out link));
     }
 
     /// <summary>
@@ -277,31 +270,42 @@ public abstract class Run : DispatcherObject, IDisposable
     /// </summary>
     private bool HasNewValue(ReactiveContext context, out Link newer)
     {
-        _states |= States.Checking;
+        // A change from here on marks the run again: the function of a computed value can start a loader, which writes something that this
+        // run has looked at already.
+        _states = (_states & ~States.Invalid) | States.Checking;
+        newer = default;
         try
         {
             for (_cursor = 0; _cursor < _count; _cursor++)
             {
                 var link = _links[_cursor];
-                if (link.Source is not ReactiveValue value)
+                var isReadable = true;
+                if (link.Source is ReactiveValue value)
+                {
+                    isReadable = value.BringUpToDate(context);
+                }
+                else
                 {
                     GetThreadOwner(link.Source!).Acquire(context);
                 }
-                else if (!value.BringUpToDate(context))
-                {
-                    // The function of the value has led here. This run has to run, and to find out that it reads itself.
-                    newer = link;
-                    return true;
-                }
 
-                if (SourceEntry.Get(link.Source!, link.Id).Version != link.Seen)
+                // The function of a value that cannot be read has led here. This run has to run, and to find out that it reads itself.
+                if (!isReadable || SourceEntry.Get(link.Source!, link.Id).Version != link.Seen)
                 {
                     newer = link;
+                    _states |= States.Invalid;
                     return true;
                 }
             }
 
             Acquire(context);
+            return IsInvalid;
+        }
+        catch
+        {
+            // The run still has to run. It is not marked, so that the next change tells whoever has it to try again.
+            _states = (_states & ~States.Invalid) | States.Forced;
+            throw;
         }
         finally
         {
@@ -311,9 +315,6 @@ public abstract class Run : DispatcherObject, IDisposable
                 RemoveLinks(0);
             }
         }
-
-        newer = default;
-        return false;
     }
 
     /// <summary>Runs, and records what is read.</summary>
@@ -483,13 +484,19 @@ public abstract class Run : DispatcherObject, IDisposable
     private protected void SetConnected(bool isConnected)
     {
         _states = isConnected ? _states | States.Connected : _states & ~States.Connected;
+        Link changed = default;
         for (var i = 0; i < _count; i++)
         {
             ref var link = ref _links[i];
             if (isConnected)
             {
-                var hint = SourceEntry.Get(link.Source!, link.Id).LastLink;
-                link.ReaderIndex = SourceEntry.AddReader(link.Source!, link.Id, this, i, hint);
+                ref var entry = ref SourceEntry.Get(link.Source!, link.Id);
+                if (entry.Version != link.Seen)
+                {
+                    changed = link;
+                }
+
+                link.ReaderIndex = SourceEntry.AddReader(link.Source!, link.Id, this, i, entry.LastLink);
             }
             else
             {
@@ -497,6 +504,12 @@ public abstract class Run : DispatcherObject, IDisposable
                 link.ReaderIndex = Link.NotConnected;
                 SourceEntry.RemoveReader(link.Source!, link.Id, readerIndex);
             }
+        }
+
+        // Nobody could mark the run when the value changed after it was read.
+        if (changed.Source is not null)
+        {
+            Mark(changed.Source, changed.Id, writer: null);
         }
     }
 
