@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">XenoAtom.Reactive</title>
+  <desc id="desc">The letter R in three parts. Two of them are blue, and the one that has read a change is awake: it is orange.</desc>
+  <!-- After a change, export the PNG with 512 x 512 pixels and a transparent background. -->
+  <defs>
+    <!-- The light comes from the upper left. -->
+    <linearGradient id="stem" x1="40" y1="16" x2="166" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7BE6FF"/>
+      <stop offset="0.45" stop-color="#34AFFF"/>
+      <stop offset="1" stop-color="#1969F1"/>
+    </linearGradient>
+    <linearGradient id="bowl" x1="190" y1="16" x2="430" y2="290" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#43B4FF"/>
+      <stop offset="0.5" stop-color="#1769F0"/>
+      <stop offset="1" stop-color="#0B2FA6"/>
+    </linearGradient>
+    <linearGradient id="awake" x1="190" y1="190" x2="440" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD774"/>
+      <stop offset="0.45" stop-color="#FF9F2E"/>
+      <stop offset="1" stop-color="#EE431D"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Both gaps have the same width, 32: the bowl is cut along the leg. -->
+  <rect x="40" y="16" width="100" height="480" rx="22" fill="url(#stem)"/>
+  <path d="M172 38A22 22 0 0 1 194 16H310A146 146 0 0 1 403.63 274.02Q387.46 285.76 377.32 268.52L344.82 213.27Q339.74 204.65 347.35 198.18A52 52 0 0 0 310 110H182A10 10 0 0 1 172 100Z" fill="url(#bowl)"/>
+  <path d="M187.96 217.13A18 18 0 0 1 203.47 190.00L283.70 190.00A18 18 0 0 1 299.22 198.87L454.50 462.85A22 22 0 0 1 435.53 496.00L364.58 496.00A22 22 0 0 1 345.62 485.15Z" fill="url(#awake)"/>
+</svg>
