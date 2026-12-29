@@ -109,10 +109,15 @@ public sealed class AsyncState<T> : IDisposable
     {
         _value.VerifyAccess();
         _isDisposed = true;
-        SetCurrent(null)?.Cancel();
-
-        // Not SetNow: a run can dispose what it has read.
-        _isLoading.Set(false);
+        try
+        {
+            SetCurrent(null)?.Cancel();
+        }
+        finally
+        {
+            // Not SetNow: a run can dispose what it has read.
+            _isLoading.Set(false);
+        }
     }
 
     /// <summary>
@@ -145,7 +150,22 @@ public sealed class AsyncState<T> : IDisposable
     private void Load()
     {
         var cancellation = new CancellationTokenSource();
-        SetCurrent(cancellation)?.Cancel();
+        try
+        {
+            SetCurrent(cancellation)?.Cancel();
+        }
+        finally
+        {
+            // Whoever waits for the end of the last load can have started another one, disposed this object, or thrown.
+            if (IsCurrent(cancellation))
+            {
+                Load(cancellation);
+            }
+        }
+    }
+
+    private void Load(CancellationTokenSource cancellation)
+    {
         Task<T> task;
         using (ReactiveContext.Current.LeaveRuns())
         {
@@ -167,13 +187,26 @@ public sealed class AsyncState<T> : IDisposable
         else if (task.IsCompleted)
         {
             SetCurrent(null);
-            _value.SetNow(GetResult(task));
-            _isLoading.SetNow(false);
+            try
+            {
+                _value.SetNow(GetResult(task));
+            }
+            finally
+            {
+                // A run that is marked can throw. The load is over all the same.
+                _isLoading.SetNow(false);
+            }
         }
         else
         {
-            _isLoading.SetNow(true);
-            _ = CompleteAsync(task, cancellation);
+            try
+            {
+                _isLoading.SetNow(true);
+            }
+            finally
+            {
+                _ = CompleteAsync(task, cancellation);
+            }
         }
     }
 

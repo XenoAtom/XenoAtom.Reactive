@@ -236,6 +236,74 @@ public sealed class AsyncStateTests
     });
 
     [TestMethod]
+    public void Reload_GoesOn_WhenAHookThrows()
+    {
+        var log = Create(out var loads);
+        var isThrowing = false;
+        var run = new TestRun(() => _ = $"{log.Value} {log.IsLoading}")
+        {
+            WhenInvalidated = () =>
+            {
+                if (isThrowing)
+                {
+                    throw new FormatException();
+                }
+            },
+        };
+        run.Update();
+        loads[0].Source.SetResult("first");
+        Assert.AreEqual("first", Describe(log.Value));
+        run.Update();
+        isThrowing = true;
+        Assert.ThrowsExactly<FormatException>(log.Reload);
+        loads[1].Source.SetResult("second");
+        Assert.AreEqual(("second", false), (Describe(log.Value), log.IsLoading));
+
+        // The same when the result is there at once.
+        var number = 0;
+        var numbers = new AsyncState<int>(_ => Task.FromResult(++number));
+        var other = new TestRun(() => _ = numbers.Value) { WhenInvalidated = static () => throw new FormatException() };
+        other.Update();
+        Assert.ThrowsExactly<FormatException>(numbers.Reload);
+        Assert.AreEqual((true, 2, false), (numbers.Value.TryGetValue(out var value), value, numbers.IsLoading));
+    }
+
+    [TestMethod]
+    public void Cancel_CanDisposeOrReload_OrThrow()
+    {
+        // The code that is told about the end of a load runs in the middle of Reload and of Dispose.
+        var loads = 0;
+        AsyncState<int>? state = null;
+        Create(() => state!.Dispose(), canceled: 1).Reload();
+        Assert.AreEqual((1, false), (loads, state!.IsLoading));
+
+        Create(() => state.Reload(), canceled: 1).Reload();
+        Assert.AreEqual((2, true), (loads, state.IsLoading));
+
+        Create(static () => throw new FormatException(), canceled: 2);
+        Assert.ThrowsExactly<AggregateException>(state.Reload);
+        Assert.AreEqual((2, true), (loads, state.IsLoading));
+        Assert.ThrowsExactly<AggregateException>(state.Dispose);
+        Assert.IsFalse(state.IsLoading);
+
+        AsyncState<int> Create(Action whenCanceled, int canceled)
+        {
+            loads = 0;
+            state = new AsyncState<int>(token =>
+            {
+                if (++loads <= canceled)
+                {
+                    token.Register(whenCanceled);
+                }
+
+                return new TaskCompletionSource<int>().Task;
+            });
+            _ = state.Value;
+            return state;
+        }
+    }
+
+    [TestMethod]
     public void IsLoading_StartsTheLoad()
     {
         var log = Create(out var loads);
