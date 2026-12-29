@@ -25,12 +25,16 @@ internal sealed class TestProject
     private readonly Compilation _output;
     private readonly ImmutableArray<Diagnostic> _generatorDiagnostics;
 
-    public TestProject(string source, TestProject? reference = null, string name = "Test")
+    /// <param name="source">The source.</param>
+    /// <param name="reference">A project that this one uses.</param>
+    /// <param name="name">The name of the assembly.</param>
+    /// <param name="usesFile">Whether the compiler reads the assembly file of the other project, or knows its sources as in an editor.</param>
+    public TestProject(string source, TestProject? reference = null, string name = "Test", bool usesFile = true)
     {
         Compilation = CSharpCompilation.Create(
             name,
             [Parse(source)],
-            reference is null ? s_references : s_references.Add(MetadataReference.CreateFromImage(reference.Emit())),
+            reference is null ? s_references : s_references.Add(usesFile ? MetadataReference.CreateFromImage(reference.Emit()) : reference._output.ToMetadataReference()),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         Driver = CSharpGeneratorDriver
             .Create([new BindableGenerator().AsSourceGenerator()], parseOptions: s_parseOptions, driverOptions: new GeneratorDriverOptions(default, trackIncrementalGeneratorSteps: true))

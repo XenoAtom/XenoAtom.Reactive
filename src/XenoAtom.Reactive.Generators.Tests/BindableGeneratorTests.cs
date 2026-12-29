@@ -231,6 +231,29 @@ public sealed class BindableGeneratorTests
     }
 
     [TestMethod]
+    [DataRow("public partial class A { [Bindable] public partial int X { get; set; } } public partial class B : A { [Bindable] public int Bad { get; set; } [Bindable] public partial int Y { get; set; } }")]
+    [DataRow("public partial class A { [Bindable] public int Bad { get; set; } [Bindable] public partial int X { get; set; } } public partial class B : A { [Bindable] public partial int Y { get; set; } }")]
+    public void Property_WithAnError_LeavesTheBindingsOfTheOthers(string source)
+    {
+        // Whoever writes a class sees one error, and not one for each use of its other properties.
+        var problems = new TestProject($"{source} public static class Use {{ public static bool Of(B b) => b.Bind.X.IsBound || b.Bind.Y.IsBound; }}").GetProblems();
+        Assert.HasCount(1, problems, string.Join("\n", problems));
+        Assert.StartsWith("XAR002", problems[0]);
+    }
+
+    [TestMethod]
+    public void BaseClass_InAnotherProject_IsTheSameForAnEditor()
+    {
+        // The editor knows the sources of the other project, with what the generator has written there.
+        var library = new TestProject("public partial class A { [Bindable] public partial int X { get; set; } }", name: "Library");
+        const string source = "public partial class B : A { [Bindable] public partial int Y { get; set; } } public static class Use { public static bool Of(B b) => b.Bind.X.IsBound; }";
+        var (build, editor) = (new TestProject(source, library), new TestProject(source, library, usesFile: false));
+        build.Emit();
+        editor.Emit();
+        Assert.AreSequenceEqual(build.Generated, editor.Generated);
+    }
+
+    [TestMethod]
     public void Class_CanHaveMoreThan64Properties()
     {
         var properties = string.Join("\n", Enumerable.Range(0, 130).Select(static i => $"[Bindable] public partial int P{i} {{ get; set; }}"));

@@ -21,7 +21,7 @@ namespace XenoAtom.Reactive.Generators;
 /// <param name="OverridesBindable">Whether it overrides a bindable property, which has the value and the binding.</param>
 /// <param name="BindingModifier">The accessibility of the binding, or <see langword="null"/> when there can be none.</param>
 /// <param name="HasNullableWarnings">Whether the compiler warns about <see langword="null"/> at the declaration.</param>
-/// <param name="Inherited">The properties of the base classes. Only the first property of a class has them.</param>
+/// <param name="Inherited">The properties of the base classes. Only the first property of a class that has no error has them.</param>
 internal sealed record BindablePropertyModel(
     BindableTypeModel Type,
     string Name,
@@ -59,7 +59,7 @@ internal sealed record BindablePropertyModel(
             OverridesBindableProperty(property),
             GetBindingModifier(property, context.SemanticModel.Compilation),
             context.SemanticModel.GetNullableContext(syntax.SpanStart).WarningsEnabled(),
-            IsFirstOfType(property) ? GetInherited(type, context.SemanticModel.Compilation, cancellationToken) : default);
+            IsFirstOfType(property, context.SemanticModel.Compilation, cancellationToken) ? GetInherited(type, context.SemanticModel.Compilation, cancellationToken) : default);
     }
 
     private static bool OverridesBindableProperty(IPropertySymbol property)
@@ -93,11 +93,11 @@ internal sealed record BindablePropertyModel(
         return compilation.IsSymbolAccessibleWithin(property.Type, compilation.Assembly) ? "internal" : null;
     }
 
-    private static bool IsFirstOfType(IPropertySymbol property)
+    private static bool IsFirstOfType(IPropertySymbol property, Compilation compilation, CancellationToken cancellationToken)
     {
         foreach (var member in property.ContainingType.GetMembers())
         {
-            if (member is IPropertySymbol other && Names.IsBindable(other))
+            if (member is IPropertySymbol other && BindableError.IsWritten(other, compilation, cancellationToken))
             {
                 return SymbolEqualityComparer.Default.Equals(other, property);
             }
@@ -115,7 +115,7 @@ internal sealed record BindablePropertyModel(
             cancellationToken.ThrowIfCancellationRequested();
             foreach (var member in current.GetMembers())
             {
-                if (member is not IPropertySymbol property || !Names.IsBindable(property))
+                if (member is not IPropertySymbol property || !BindableError.IsWritten(property, compilation, cancellationToken))
                 {
                     continue;
                 }

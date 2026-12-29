@@ -43,6 +43,20 @@ internal sealed record BindableError(DiagnosticDescriptor Descriptor, string Fil
         "A bindable property must be in a class",
         "The bindable property '{0}' must be in a class or a record class, because a copy of the type '{1}' would not know its readers");
 
+    /// <summary>Gets a value indicating whether a property is bindable, and the generator writes it or has written it.</summary>
+    public static bool IsWritten(IPropertySymbol property, Compilation compilation, CancellationToken cancellationToken)
+    {
+        if (!Names.IsBindable(property))
+        {
+            return false;
+        }
+
+        // Another project has its generated members already. In an editor its sources are here too, and the names would look reserved.
+        return !SymbolEqualityComparer.Default.Equals(property.ContainingAssembly, compilation.Assembly)
+               || (property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is PropertyDeclarationSyntax syntax
+                   && Find(property, syntax, cancellationToken) is null);
+    }
+
     /// <summary>Gets the reason why the generator cannot write a property, or <see langword="null"/>.</summary>
     public static BindableError? Find(IPropertySymbol property, PropertyDeclarationSyntax syntax, CancellationToken cancellationToken)
     {
