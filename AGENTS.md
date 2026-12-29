@@ -9,7 +9,9 @@ Paths/commands below are relative to this directory.
 ## Orientation
 
 - Library: `src/XenoAtom.Reactive/` (`net10.0` and `net11.0`)
-- Tests: `src/XenoAtom.Reactive.Tests/` (MSTest, on both frameworks)
+- Generator and analyzer: `src/XenoAtom.Reactive.Generators/` (`netstandard2.0`, Roslyn of the first SDK of .NET 10). Its DLL is in the package of the library.
+- Tests: `src/XenoAtom.Reactive.Tests/` and `src/XenoAtom.Reactive.Generators.Tests/` (MSTest, on both frameworks)
+- Benchmarks: `src/XenoAtom.Reactive.Benchmarks/`. Run them with `dotnet run -c Release -f net11.0 -- --filter '*List*'`
 - `src/Library.props`: what the projects of all packages have in common
 - Docs to keep in sync with behavior: `readme.md` and the docs under `doc/` (e.g., `doc/**/*.md`)
 
@@ -33,7 +35,7 @@ All tests must pass and docs must be updated before submitting.
 
 ## What the library must keep
 
-- **It knows no user interface.** No visual, no phase of a layout, no terminal and no window. XenoAtom.UI, XenoAtom.Terminal.UI and a service without any window use the same library, and a test checks its dependencies.
+- **It knows no user interface.** No visual, no phase of a layout, no terminal and no window. XenoAtom.UI, XenoAtom.Terminal.UI and a service without any window use the same library. It depends on .NET and on XenoAtom.Collections, and a test checks that there is nothing else.
 - **A host brings its loop.** The dispatcher has the thread, the queue and `await`. How a loop waits, its input and its frames belong to the user interface.
 - **A model needs no base class.** The generator writes the property of any partial class. What a control needs more, such as fluent methods, comes from the generator of its user interface.
 - **Pay for what is used.** A value that nobody reads costs no memory for its readers. No registry, no reflection.

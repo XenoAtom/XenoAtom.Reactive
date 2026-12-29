@@ -1,5 +1,8 @@
 using System.Collections;
-using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
 
 namespace XenoAtom.Reactive;
 
@@ -21,28 +24,36 @@ namespace XenoAtom.Reactive;
 /// <see cref="OnRemoving"/>.
 /// </para>
 /// </remarks>
+[DebuggerDisplay("Count = {_items.Count}")]
 public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
 {
     // With fewer changes than this, it is not worth it to count the items.
     private const int MaxChangesOfASmallList = 64;
 
-    private readonly List<T> _items;
+    // UnsafeList is a struct that changes itself: a readonly field or a local without "ref" would change a copy.
+    private UnsafeList<T> _items;
 
     // Only when somebody has asked for changes. The number of the last one is _position.
-    private List<ListChange>? _changes;
+    private UnsafeList<ListChange> _changes = new();
+    private bool _hasHistory;
     private long _position = 1;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BindableList{T}"/> class without items.
     /// </summary>
-    public BindableList() => _items = [];
+    public BindableList() => _items = new UnsafeList<T>();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BindableList{T}"/> class.
     /// </summary>
     /// <param name="items">The first items. <see cref="OnAdding"/> is not called for them.</param>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
-    public BindableList(IEnumerable<T> items) => _items = [.. items ?? throw new ArgumentNullException(nameof(items))];
+    public BindableList(IEnumerable<T> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        T[] copy = [.. items];
+        _items = new UnsafeList<T>(copy);
+    }
 
     /// <summary>
     /// Gets a value indicating whether a run can change the list after it has read it. The run then runs again. By default such a change
@@ -68,19 +79,25 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     /// </exception>
     public T this[int index]
     {
-        get => Read()[index];
+        get
+        {
+            ref var items = ref Read();
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)items.Count, nameof(index));
+            return items.UnsafeGetRefAt(index);
+        }
         set
         {
             VerifyAccess();
-            var old = _items[index];
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)_items.Count, nameof(index));
+            var old = _items.UnsafeGetRefAt(index);
             if (EqualityComparer<T>.Default.Equals(old, value))
             {
                 return;
             }
 
             var context = BeginChange();
-            OnAdding(value);
-            OnRemoving(old);
+            CallOnAdding(value);
+            CallOnRemoving(old);
             _items[index] = value;
             EndChange(context, new ListChange(ListChangeKind.Replace, index, 1, index));
         }
@@ -121,13 +138,15 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
         }
 
         var context = BeginChange();
+        var version = Entry.Version;
         var index = _items.Count;
         var count = 0;
+        _items.Capacity = index + items.Length;
         try
         {
             foreach (var item in items)
             {
-                OnAdding(item);
+                CallOnAdding(item);
                 _items.Add(item);
                 count++;
             }
@@ -137,6 +156,11 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
             // The items before one that is refused are in the list.
             if (count > 0)
             {
+                if (version != Entry.Version)
+                {
+                    ForgetHistory();
+                }
+
                 EndChange(context, new ListChange(ListChangeKind.Insert, index, count, index));
             }
         }
@@ -153,7 +177,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)index, (uint)_items.Count, nameof(index));
         var context = BeginChange();
-        OnAdding(item);
+        CallOnAdding(item);
         _items.Insert(index, item);
         EndChange(context, new ListChange(ListChangeKind.Insert, index, 1, index));
     }
@@ -167,7 +191,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     public bool Remove(T item)
     {
         VerifyAccess();
-        var index = _items.IndexOf(item);
+        var index = (int)_items.IndexOf(item);
         if (index < 0)
         {
             return false;
@@ -204,10 +228,10 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
         var context = BeginChange();
         for (var i = 0; i < count; i++)
         {
-            OnRemoving(_items[index + i]);
+            CallOnRemoving(_items[index + i]);
         }
 
-        _items.RemoveRange(index, count);
+        RemoveRange(ref _items, index, count);
         EndChange(context, new ListChange(ListChangeKind.Remove, index, count, index));
     }
 
@@ -234,7 +258,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
         }
 
         var context = BeginChange();
-        var items = CollectionsMarshal.AsSpan(_items);
+        var items = _items.AsSpan();
         var item = items[oldIndex];
         if (oldIndex < newIndex)
         {
@@ -255,18 +279,27 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">The list belongs to another thread.</exception>
-    public int IndexOf(T item) => Read().IndexOf(item);
+    public int IndexOf(T item) => (int)Read().IndexOf(item);
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">The list belongs to another thread.</exception>
-    public void CopyTo(T[] array, int arrayIndex) => Read().CopyTo(array, arrayIndex);
+    public void CopyTo(T[] array, int arrayIndex)
+    {
+        ArgumentNullException.ThrowIfNull(array);
+        ArgumentOutOfRangeException.ThrowIfNegative(arrayIndex);
+        Read().CopyTo(array, arrayIndex);
+    }
 
     /// <summary>
     /// Gets an enumerator for the items. It allocates nothing in a <c>foreach</c> over the list itself.
     /// </summary>
-    /// <returns>The enumerator.</returns>
+    /// <returns>The enumerator. A change of the list ends it with an exception.</returns>
     /// <exception cref="InvalidOperationException">The list belongs to another thread.</exception>
-    public List<T>.Enumerator GetEnumerator() => Read().GetEnumerator();
+    public Enumerator GetEnumerator()
+    {
+        Read();
+        return new Enumerator(this);
+    }
 
     IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
 
@@ -299,7 +332,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     public bool TryGetChanges(ref long position, out ReadOnlySpan<ListChange> changes)
     {
         Read();
-        _changes ??= [];
+        _hasHistory = true;
         var count = _position - position;
         position = _position;
         if (count < 0 || count > _changes.Count)
@@ -308,7 +341,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
             return false;
         }
 
-        changes = CollectionsMarshal.AsSpan(_changes)[^(int)count..];
+        changes = _changes.AsSpan()[^(int)count..];
         return true;
     }
 
@@ -372,6 +405,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     /// <summary>
     /// Called before an item is added. By default nothing happens. An exception refuses the item, and the list stays as it is.
     /// </summary>
+    /// <remarks>It must not change this list: the change that has called it would throw.</remarks>
     /// <param name="item">The item.</param>
     protected virtual void OnAdding(T item)
     {
@@ -380,6 +414,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     /// <summary>
     /// Called before an item is removed. By default nothing happens.
     /// </summary>
+    /// <remarks>It must not change this list: the change that has called it would throw.</remarks>
     /// <param name="item">The item.</param>
     protected virtual void OnRemoving(T item)
     {
@@ -387,10 +422,23 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
 
     internal override BindingAccessor GetAccessor() => ItemsAccessor.Instance;
 
-    private List<T> Read()
+    private static void RemoveRange<TItem>(ref UnsafeList<TItem> list, int index, int count)
+    {
+        var items = list.AsSpan();
+        items[(index + count)..].CopyTo(items[index..]);
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TItem>())
+        {
+            items[^count..].Clear();
+        }
+
+        list.UnsafeSetCount(items.Length - count);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref UnsafeList<T> Read()
     {
         TrackRead(ReactiveContext.Current);
-        return _items;
+        return ref _items;
     }
 
     private static List<int> GetOrigins(int count, ReadOnlySpan<ListChange> changes)
@@ -423,6 +471,32 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
         return origins;
     }
 
+    private void CallOnAdding(T item)
+    {
+        var version = Entry.Version;
+        OnAdding(item);
+        VerifyUnchanged(version);
+    }
+
+    private void CallOnRemoving(T item)
+    {
+        var version = Entry.Version;
+        OnRemoving(item);
+        VerifyUnchanged(version);
+    }
+
+    /// <summary>
+    /// Checks that a method of a derived class has not changed this list: the index of the change that has begun may be wrong then. This
+    /// costs less than to refuse a change in such a method, for which each item would need a try block.
+    /// </summary>
+    private void VerifyUnchanged(int version)
+    {
+        if (version != Entry.Version)
+        {
+            throw new InvalidOperationException("OnAdding and OnRemoving cannot change the list that calls them.");
+        }
+    }
+
     /// <summary>Checks a change before anything has changed.</summary>
     private ReactiveContext BeginChange()
     {
@@ -434,25 +508,92 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
 
     private void EndChange(ReactiveContext context, ListChange change)
     {
-        if (_changes is not null)
+        if (_hasHistory)
         {
-            AddToHistory(_changes, change);
+            AddToHistory(change);
         }
 
         NotifyChanged(context);
     }
 
-    private void AddToHistory(List<ListChange> changes, ListChange change)
+    /// <summary>Makes everybody read all items the next time.</summary>
+    private void ForgetHistory()
+    {
+        _changes.Clear();
+        _position++;
+    }
+
+    private void AddToHistory(ListChange change)
     {
         _position++;
 
         // Reading all items costs less than so many changes. Whoever asks from an older position is told so.
-        if (changes.Count >= Math.Max(MaxChangesOfASmallList, _items.Count))
+        if (_changes.Count >= Math.Max(MaxChangesOfASmallList, _items.Count))
         {
-            changes.RemoveRange(0, changes.Count / 2);
+            RemoveRange(ref _changes, 0, _changes.Count / 2);
         }
 
-        changes.Add(change);
+        _changes.Add(change);
+    }
+
+    /// <summary>
+    /// Goes through the items of a <see cref="BindableList{T}"/>.
+    /// </summary>
+    public struct Enumerator : IEnumerator<T>
+    {
+        private readonly BindableList<T> _list;
+        private readonly int _version;
+        private int _index;
+        private T _current;
+
+        internal Enumerator(BindableList<T> list)
+        {
+            _list = list;
+            _version = list.Entry.Version;
+            _current = default!;
+        }
+
+        /// <summary>
+        /// Gets the current item.
+        /// </summary>
+        public readonly T Current => _current;
+
+        readonly object? IEnumerator.Current => _current;
+
+        /// <summary>
+        /// Goes to the next item.
+        /// </summary>
+        /// <returns><see langword="false"/> after the last one.</returns>
+        /// <exception cref="InvalidOperationException">The list has changed.</exception>
+        public bool MoveNext()
+        {
+            var list = _list;
+            if (_version != list.Entry.Version)
+            {
+                ThrowChanged();
+            }
+
+            if ((uint)_index < (uint)list._items.Count)
+            {
+                _current = list._items.UnsafeGetRefAt(_index++);
+                return true;
+            }
+
+            _current = default!;
+            return false;
+        }
+
+        /// <summary>
+        /// Does nothing.
+        /// </summary>
+        public readonly void Dispose()
+        {
+        }
+
+        void IEnumerator.Reset() => _index = 0;
+
+        [DoesNotReturn]
+        private static void ThrowChanged() => throw new InvalidOperationException("The list has changed during a foreach. Go through a copy, such as list.ToArray(), or change it afterwards.");
     }
 
     private sealed class ItemsAccessor() : BindingAccessor("Items", isReadOnly: false, isCorrected: false)

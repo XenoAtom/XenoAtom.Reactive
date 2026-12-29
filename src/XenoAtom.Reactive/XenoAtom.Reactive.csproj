@@ -10,6 +10,11 @@
     <PackageTags>reactive;signals;binding;state;computed;dispatcher;source-generator;ui;nativeaot</PackageTags>
   </PropertyGroup>
 
+  <!-- Together with .NET the only thing that the library depends on: a test checks it. -->
+  <ItemGroup>
+    <PackageReference Include="XenoAtom.Collections" />
+  </ItemGroup>
+
   <!-- The package contains the generator: an app gets both with one reference. -->
   <ItemGroup>
     <ProjectReference Include="..\XenoAtom.Reactive.Generators\XenoAtom.Reactive.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

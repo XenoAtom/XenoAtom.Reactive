@@ -397,6 +397,70 @@ public sealed class BindableListTests
     }
 
     [TestMethod]
+    public void DerivedClass_ThatChangesTheListInItsMethods_IsReported()
+    {
+        Action<Hooks>[] writes =
+        [
+            static list => list.Add("d"),
+            static list => list.AddRange("d", "e", "f"),
+            static list => list.Insert(0, "d"),
+            static list => list[1] = "d",
+            static list => list.RemoveAt(1),
+            static list => list.RemoveRange(0, 3),
+            static list => list.Clear(),
+        ];
+        Action<Hooks>[] changes = [static list => list.RemoveAt(0), static list => list.Insert(1, "x"), static list => list.Clear()];
+        foreach (var write in writes)
+        {
+            foreach (var change in changes)
+            {
+                foreach (var calls in (int[])[1, 2])
+                {
+                    var list = new Hooks();
+                    list.AddRange("a", "b", "c");
+                    var (results, position) = (new List<string>(), 0L);
+                    Synchronize();
+                    var remaining = calls;
+                    list.Hook = () =>
+                    {
+                        if (--remaining == 0)
+                        {
+                            change(list);
+                        }
+                    };
+                    try
+                    {
+                        write(list);
+                        Assert.IsGreaterThan(0, remaining);
+                    }
+                    catch (InvalidOperationException exception)
+                    {
+                        StringAssert.Contains(exception.Message, "OnAdding");
+                        Assert.IsLessThanOrEqualTo(0, remaining);
+                    }
+
+                    // Whoever follows the list still sees what is in it.
+                    Synchronize();
+                    list.Hook = null;
+                    list.Add("y");
+                    Synchronize();
+
+                    void Synchronize()
+                    {
+                        list.SynchronizeTo(results, ref position, static item => item, static _ => { });
+                        CollectionAssert.AreEqual(list.ToArray(), results);
+                    }
+                }
+            }
+        }
+
+        // Another list is no problem.
+        var other = new Hooks { "x" };
+        new Hooks { Hook = other.Clear }.Add("a");
+        Assert.AreEqual(0, other.Count);
+    }
+
+    [TestMethod]
     public void Change_DuringAForeach_Throws()
     {
         var list = new BindableList<int>([1, 2, 3]);
@@ -424,6 +488,15 @@ public sealed class BindableListTests
             }
         });
         Assert.AreEqual(0, list.Count);
+    }
+
+    private sealed class Hooks : BindableList<string>
+    {
+        public Action? Hook { get; set; }
+
+        protected override void OnAdding(string item) => Hook?.Invoke();
+
+        protected override void OnRemoving(string item) => Hook?.Invoke();
     }
 
     private sealed class Children : BindableList<string>
