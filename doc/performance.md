@@ -8,23 +8,23 @@ Reads, writes and runs allocate nothing once a run has run for the first time. T
 | :--- | ---: |
 | Read a `State<T>` | 0.7 ns |
 | Read a `State<T>` in a run | 1.4 ns |
-| Read a property | 1.2 ns |
+| Read a property | 1.5 ns |
 | Read a property in a run | 3.1 ns |
 | Write a `State<T>` that no run reads | 1.0 ns |
 | Write a property that no run reads | 0.6 ns |
-| Write a `State<T>`, and run the run that reads it | 16 ns |
-| Read a `Computed<T>` that no run reads | 5.7 ns |
+| Write a `State<T>`, and run the run that reads it | 18 ns |
+| Read a `Computed<T>` that no run reads | 6.4 ns |
 
 ## Changes
 
 | | Time |
 | :--- | ---: |
-| A computed value changes, its result is equal, and the run does not run | 24 ns |
-| A change goes through ten computed values to a run | 197 ns |
-| One of 10,000 controls changes, and its run in the queue runs | 42 ns |
+| A computed value changes, its result is equal, and the run does not run | 27 ns |
+| A change goes through ten computed values to a run | 232 ns |
+| One of 10,000 controls changes, and its run in the queue runs | 43 ns |
 | All 10,000 controls run, each with six reads | 0.9 ms |
-| Create 10,000 controls, their runs and their links | 9.1 ms, 9.7 MB |
-| Post an action and run it | 8.8 ns |
+| Create 10,000 controls, their runs and their links | 9.3 ms, 9.7 MB |
+| Post an action and run it | 9.4 ns |
 | `Set` of a `LiveState<T>` | 3.7 ns |
 
 A change costs the same with 100 and with 10,000 controls.
@@ -33,10 +33,10 @@ A change costs the same with 100 and with 10,000 controls.
 
 | | `BindableList<T>` | `List<T>` |
 | :--- | ---: | ---: |
-| An item in a `foreach` | 0.5 ns | 0.4 ns |
-| An item by its index | 2.6 ns | 0.4 ns |
-| Add an item | 2.9 ns | 1.9 ns |
-| Insert and remove the first of 1,000 items | 180 ns | 179 ns |
+| An item in a `foreach` | 0.5 ns | 0.5 ns |
+| An item by its index | 1.4 ns | 0.4 ns |
+| Add an item | 2.7 ns | 1.8 ns |
+| Insert and remove the first of 1,000 items | 178 ns | 178 ns |
 
 Each access by index looks which run reads. A `foreach` does this once, so prefer it for a whole list.
 
