@@ -16,6 +16,9 @@ internal class TestLoop : DispatcherHost
     /// <summary>Gets how often the loop was woken.</summary>
     public int Wakes => Volatile.Read(ref _wakes);
 
+    /// <summary>Gets or sets a value indicating whether the loop cannot be woken.</summary>
+    public bool FailsToWake { get; set; }
+
     /// <summary>Runs code while a loop runs on this thread. The test makes its turns itself with <see cref="Turn"/>.</summary>
     public static void Run(Action<TestLoop> test)
     {
@@ -97,6 +100,11 @@ internal class TestLoop : DispatcherHost
     protected override void Wake()
     {
         Interlocked.Increment(ref _wakes);
+        if (FailsToWake)
+        {
+            throw new FormatException();
+        }
+
         _signal.Set();
     }
 }

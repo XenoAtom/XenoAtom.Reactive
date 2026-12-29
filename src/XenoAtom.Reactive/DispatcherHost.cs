@@ -56,6 +56,9 @@ public abstract class DispatcherHost
     private List<PostedAction> _posted = [];
     private List<PostedAction> _running = [];
     private int _next;
+
+    // Something is posted, but the last Wake has thrown.
+    private bool _hasFailedToWake;
     private volatile Dispatcher? _dispatcher;
 
     /// <summary>
@@ -247,7 +250,7 @@ public abstract class DispatcherHost
             action = action.WithContext(context);
         }
 
-        bool isFirst;
+        bool needsWake;
         lock (_lock)
         {
             if (dispatcher is not null && !ReferenceEquals(_dispatcher, dispatcher))
@@ -255,13 +258,26 @@ public abstract class DispatcherHost
                 return false;
             }
 
-            isFirst = _posted.Count == 0;
+            needsWake = _posted.Count == 0 || _hasFailedToWake;
+            _hasFailedToWake = false;
             _posted.Add(action);
         }
 
-        if (isFirst)
+        if (needsWake)
         {
-            Wake();
+            try
+            {
+                Wake();
+            }
+            catch
+            {
+                lock (_lock)
+                {
+                    _hasFailedToWake = true;
+                }
+
+                throw;
+            }
         }
 
         return true;

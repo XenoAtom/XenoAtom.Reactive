@@ -146,6 +146,24 @@ public sealed class DispatcherTests
     });
 
     [TestMethod]
+    public void Post_WakesTheLoop_AfterAWakeThatHasFailed() => TestLoop.Run(static loop =>
+    {
+        var log = new List<int>();
+        loop.FailsToWake = true;
+        Assert.ThrowsExactly<FormatException>(() => loop.Post(() => log.Add(1)));
+        Assert.ThrowsExactly<FormatException>(() => loop.Post(() => log.Add(2)));
+        loop.FailsToWake = false;
+        loop.Post(() => log.Add(3));
+        loop.Post(() => log.Add(4));
+        Assert.AreEqual(3, loop.Wakes);
+        loop.Turn();
+        CollectionAssert.AreEqual(new[] { 1, 2, 3, 4 }, log);
+
+        loop.Post(() => log.Add(5));
+        Assert.AreEqual(4, loop.Wakes);
+    });
+
+    [TestMethod]
     public void Turn_InsideAnAction_RunsWhatWasPostedMeanwhile() => TestLoop.Run(static loop =>
     {
         var log = new List<int>();

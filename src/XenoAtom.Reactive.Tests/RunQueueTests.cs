@@ -73,6 +73,28 @@ public sealed class RunQueueTests
     }
 
     [TestMethod]
+    public void Queue_AsksAgainForAFlush_AfterARequestThatHasFailed()
+    {
+        var requests = 0;
+        var isFailing = true;
+        var queue = new RunQueue(() =>
+        {
+            requests++;
+            if (isFailing)
+            {
+                throw new FormatException();
+            }
+        });
+        Assert.ThrowsExactly<FormatException>(() => queue.Add(static () => { }));
+        isFailing = false;
+        queue.Add(static () => { });
+        queue.Add(static () => { });
+        Assert.AreEqual(2, requests);
+        queue.Flush();
+        Assert.IsTrue(queue.IsEmpty);
+    }
+
+    [TestMethod]
     public void Loop_IsReported_AndTheFlushEnds()
     {
         var queue = new RunQueue { MaxRounds = 5 };

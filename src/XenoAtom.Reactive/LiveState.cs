@@ -28,6 +28,9 @@ public sealed class LiveState<T> : ReactiveValue
         /// <summary>The app gets the last value in the next turn of its loop.</summary>
         Posted,
 
+        /// <summary>The same, but waking the loop has failed, so the next write has to try it again.</summary>
+        PostedWithoutWake,
+
         /// <summary>The app has got a value that nobody has read yet: a write has nothing to tell, and the first read gets the last value.</summary>
         Published,
     }
@@ -178,7 +181,29 @@ public sealed class LiveState<T> : ReactiveValue
     }
 
     private void Post(Dispatcher? dispatcher)
-        => dispatcher?.Host?.TryPost(PostedAction.Create(static state => state.Publish(), this), dispatcher);
+    {
+        if (dispatcher is null)
+        {
+            return;
+        }
+
+        try
+        {
+            dispatcher.Host?.TryPost(PostedAction.Create(static state => state.Publish(), this), dispatcher);
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                if (IsPostedTo(dispatcher))
+                {
+                    _state = States.PostedWithoutWake;
+                }
+            }
+
+            throw;
+        }
+    }
 
     /// <summary>Under the lock: what was posted to a dispatcher that has stopped never comes.</summary>
     private bool IsPostedTo(Dispatcher? dispatcher) => _state == States.Posted && ReferenceEquals(_posted, dispatcher);
@@ -203,7 +228,7 @@ public sealed class LiveState<T> : ReactiveValue
         lock (_lock)
         {
             // The host can have been started again, on another thread.
-            if (!IsPostedTo(context.Dispatcher))
+            if (_state is not (States.Posted or States.PostedWithoutWake) || !ReferenceEquals(_posted, context.Dispatcher))
             {
                 return;
             }

@@ -151,6 +151,34 @@ public sealed class LiveStateTests
     }
 
     [TestMethod]
+    public void Set_WakesTheLoop_AfterAWakeThatHasFailed() => TestLoop.Run(static loop =>
+    {
+        var level = new LiveState<int>(1);
+        var shown = 0;
+        var run = new TestRun(() => shown = level.Value);
+        run.Update();
+        loop.FailsToWake = true;
+        Assert.ThrowsExactly<FormatException>(() => level.Set(2));
+        loop.FailsToWake = false;
+        level.Set(3);
+        level.Set(4);
+        Assert.AreEqual(2, loop.Wakes);
+        loop.Turn();
+        run.Update();
+        Assert.AreEqual(4, shown);
+
+        // The value also comes when the loop turns for another reason, or when somebody reads it before.
+        loop.FailsToWake = true;
+        Assert.ThrowsExactly<FormatException>(() => level.Set(5));
+        loop.Turn();
+        run.Update();
+        Assert.AreEqual(5, shown);
+        Assert.ThrowsExactly<FormatException>(() => level.Set(6));
+        Assert.AreEqual(6, level.Value);
+        Assert.IsTrue(run.IsInvalid);
+    });
+
+    [TestMethod]
     public void Set_OfAValueThatCannotBeCompared_IsAChange()
     {
         var picky = new LiveState<Picky>(new Picky(1));

@@ -143,8 +143,7 @@ public sealed class RunQueue
         }
         else if (!_isRequested)
         {
-            _isRequested = true;
-            _requestFlush?.Invoke();
+            RequestFlush();
         }
     }
 
@@ -204,9 +203,23 @@ public sealed class RunQueue
             _isFlushing = false;
             if (!isDone && !IsEmpty)
             {
-                _isRequested = true;
-                _requestFlush?.Invoke();
+                RequestFlush();
             }
+        }
+    }
+
+    private void RequestFlush()
+    {
+        _isRequested = true;
+        try
+        {
+            _requestFlush?.Invoke();
+        }
+        catch
+        {
+            // Nobody will call Flush, so the next run has to ask again.
+            _isRequested = false;
+            throw;
         }
     }
 
