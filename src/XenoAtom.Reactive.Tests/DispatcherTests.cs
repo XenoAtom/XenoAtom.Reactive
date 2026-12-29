@@ -392,6 +392,35 @@ public sealed class DispatcherTests
     });
 
     [TestMethod]
+    public void Start_ShowsTheDispatcher_WhenItRuns()
+    {
+        var loop = new TestLoop();
+        var isDone = false;
+        var early = 0;
+        var other = new Thread(() =>
+        {
+            while (!Volatile.Read(ref isDone))
+            {
+                // Each run has another dispatcher, and a stop hides it before it ends. So one that is still there has to run.
+                if (loop.Dispatcher is { IsRunning: false } dispatcher && ReferenceEquals(loop.Dispatcher, dispatcher))
+                {
+                    early++;
+                }
+            }
+        });
+        other.Start();
+        for (var i = 0; i < 100_000; i++)
+        {
+            loop.Start();
+            loop.Stop();
+        }
+
+        Volatile.Write(ref isDone, true);
+        other.Join();
+        Assert.AreEqual(0, early);
+    }
+
+    [TestMethod]
     public void Stop_WithoutAStart_DoesNothing()
     {
         var loop = new TestLoop();

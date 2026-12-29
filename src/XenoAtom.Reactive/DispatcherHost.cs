@@ -110,10 +110,10 @@ public abstract class DispatcherHost
                 throw new InvalidOperationException("This host runs already.");
             }
 
+            // Other threads post to it as soon as they see it.
+            dispatcher.Start(this);
             _dispatcher = dispatcher;
         }
-
-        dispatcher.Start(this);
     }
 
     /// <summary>
