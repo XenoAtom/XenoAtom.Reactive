@@ -48,13 +48,20 @@ public sealed class AllocationTests
     }
 
     [TestMethod]
-    public void BoundProperty_AllocatesNothing()
+    public void BoundAndCorrectedValues_AllocateNothing()
     {
         var (service, slider) = (new Service(), new Slider());
         slider.Bind.Value.BindTo(service.Bind.Limit);
         var run = new TestRunWithoutLog(() => _ = slider.Value);
+
+        // Invalid at its end, because it has written what it has read.
+        var corrected = new State<int>(0) { IsCorrected = true };
+        var correcting = new TestRunWithoutLog(() => corrected.Value = corrected.Value / 2 * 2);
         AssertAllocatesNothing(i =>
         {
+            corrected.Value = i;
+            correcting.Update();
+            correcting.Update();
             service.Limit = i;
             run.Update();
             slider.Value = i + 0.5;

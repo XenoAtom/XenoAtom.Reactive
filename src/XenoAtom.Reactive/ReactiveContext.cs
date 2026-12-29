@@ -53,8 +53,8 @@ internal sealed class ReactiveContext
     /// <summary>Counts the changes of values on this thread, and its dispatchers.</summary>
     public long Changes;
 
-    /// <summary>The run that has written the value which made a running run invalid.</summary>
-    public Run? WriterDuringRun;
+    // The runs that became invalid while they were running, and who has written the value. They are told at their end.
+    private readonly List<(Run Run, Run? Writer)> _markedDuringRun = [];
 
     /// <summary>The number of runs created on this thread.</summary>
     public int RunCount;
@@ -77,6 +77,25 @@ internal sealed class ReactiveContext
         }
 
         return table;
+    }
+
+    /// <summary>Remembers who has made a running run invalid, until <see cref="TakeWriterDuringRun"/>.</summary>
+    public void AddWriterDuringRun(Run run, Run? writer) => _markedDuringRun.Add((run, writer));
+
+    /// <summary>Gets who has made a run invalid that has just ended, or <see langword="null"/> for a change outside of runs.</summary>
+    public Run? TakeWriterDuringRun(Run run)
+    {
+        for (var i = _markedDuringRun.Count - 1; i >= 0; i--)
+        {
+            var (marked, writer) = _markedDuringRun[i];
+            if (ReferenceEquals(marked, run))
+            {
+                _markedDuringRun.RemoveAt(i);
+                return writer;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Runs code outside of all runs until the result is disposed: it can write, and nothing depends on what it reads.</summary>

@@ -314,6 +314,38 @@ public sealed class RunTests
     }
 
     [TestMethod]
+    public void Invalidation_NamesTheWriter_OfAChangeDuringTheRun()
+    {
+        // A loader writes outside of all runs, also when a run starts it.
+        var state = new State<int>(1);
+        var loader = new AsyncState<int>(_ =>
+        {
+            state.Value = 2;
+            return Task.FromResult(0);
+        });
+        var run = new TestRun(() => _ = state.Value + (loader.IsLoading ? 1 : 0));
+        run.Update();
+        Assert.AreEqual("State<Int32>", run.Invalidations.Single());
+
+        // A run inside writes, and is invalid at its end too.
+        var corrected = new State<int>(1) { IsCorrected = true };
+        TestRun? inner = null;
+        inner = new TestRun(() =>
+        {
+            corrected.Value = 2;
+            inner!.Invalidate();
+        }) { Name = "Inner" };
+        var outer = new TestRun(() =>
+        {
+            _ = corrected.Value;
+            inner.Update();
+        }) { Name = "Outer" };
+        outer.Update();
+        Assert.AreEqual("Invalidate, written by Inner", inner.Invalidations.Single());
+        Assert.AreEqual("State<Int32>, written by Inner", outer.Invalidations.Single());
+    }
+
+    [TestMethod]
     public void Invalidate_RunsWithoutAChange()
     {
         var run = new TestRun(static () => { });

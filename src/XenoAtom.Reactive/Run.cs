@@ -239,7 +239,7 @@ public abstract class Run : DispatcherObject, IDisposable
             // It may read the value only now, or look at it now. The versions decide at the end.
             if (IsRunning)
             {
-                ReactiveContext.Current.WriterDuringRun = writer;
+                ReactiveContext.Current.AddWriterDuringRun(this, writer);
             }
 
             return;
@@ -367,8 +367,7 @@ public abstract class Run : DispatcherObject, IDisposable
         // A value was written meanwhile that this run has read, now or the last time.
         if (IsInvalid)
         {
-            var writer = context.WriterDuringRun ?? this;
-            context.WriterDuringRun = null;
+            var writer = context.TakeWriterDuringRun(this);
             if (!IsDisposed && NeedsToRun(context, out var link) && !IsDisposed)
             {
                 OnInvalidated(new RunInvalidation(link.Source, link.Id, writer));
