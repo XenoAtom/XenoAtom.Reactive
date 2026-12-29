@@ -169,6 +169,9 @@ public sealed class BindablePropertyTests
         Assert.AreEqual(first.Bind.Limit.GetHashCode(), first.Bind.Limit.GetHashCode());
         Assert.IsTrue(first.Bind.Limit != second.Bind.Limit);
         Assert.IsTrue((Binding)first.Bind.Limit != first.Bind.Memory);
+        Assert.IsTrue((Binding)first.Bind.Limit == first.Bind.Limit);
+        Assert.IsTrue(first.Bind.Limit.Equals((object)first.Bind.Limit));
+        Assert.IsFalse(((Binding)first.Bind.Limit).Equals((object)first.Bind.Memory));
         Assert.AreEqual("Service.Limit", first.Bind.Limit.ToString());
     }
 

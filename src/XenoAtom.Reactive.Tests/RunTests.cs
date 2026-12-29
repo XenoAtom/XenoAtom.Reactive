@@ -196,6 +196,41 @@ public sealed class RunTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(20)]
+    public void Write_AfterARead_IsFoundAmongManyReaders(int others)
+    {
+        // The write looks for the read in the readers of the value or in the reads of the run, whatever are fewer.
+        foreach (var isRead in (bool[])[true, false])
+        {
+            var state = new State<int>(1);
+            var values = Enumerable.Range(0, 5).Select(static i => new State<int>(i)).ToArray();
+            var readers = Enumerable.Range(0, others).Select(i => new TestRun(() => _ = values[i % 5].Value + state.Value)).ToArray();
+            var run = new TestRun(() =>
+            {
+                _ = isRead ? state.Value : 0;
+                _ = values.Sum(static value => value.Value);
+
+                // The value remembers its last read, which is one of another run now.
+                Array.ForEach(readers, static reader => reader.Update());
+                state.Value = 2;
+            });
+            if (isRead)
+            {
+                Assert.ThrowsExactly<InvalidOperationException>(() => run.Update());
+            }
+            else
+            {
+                run.Update();
+            }
+
+            Assert.AreEqual(isRead ? 1 : 2, state.Value);
+            Assert.AreEqual(!isRead, Array.TrueForAll(readers, static reader => reader.IsInvalid));
+        }
+    }
+
+    [TestMethod]
     public void Write_InARunInside_AfterAReadAround_Throws()
     {
         var state = new State<int>(1);
@@ -330,6 +365,33 @@ public sealed class RunTests
         Assert.IsTrue(isAtEnd);
         Assert.IsNull(first.Entry.Readers);
         Assert.IsNull(second.Entry.Readers);
+    }
+
+    [TestMethod]
+    public void Dispose_WhileTheRunLooksAtItsValues_EndsIt()
+    {
+        var state = new State<int>(1);
+        TestRun? run = null;
+        var computed = new Computed<int>(() =>
+        {
+            if (state.Value == 2)
+            {
+                run!.Dispose();
+            }
+
+            return state.Value;
+        });
+        run = new TestRun(() => _ = computed.Value);
+        run.Update();
+        state.Value = 2;
+        Assert.IsFalse(run.Update());
+        Assert.IsTrue(run.IsDisposed);
+        Assert.AreEqual(1, run.Count);
+
+        // Nothing is connected any more.
+        Assert.IsNull(state.Entry.Readers);
+        Assert.IsNull(computed.Entry.Readers);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => run.Update());
     }
 
     [TestMethod]

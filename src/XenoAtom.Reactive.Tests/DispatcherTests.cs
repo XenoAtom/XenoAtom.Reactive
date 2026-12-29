@@ -228,6 +228,62 @@ public sealed class DispatcherTests
     }
 
     [TestMethod]
+    public void Await_ThatEndsAfterTheStop_GoesOnOnAnotherThread()
+    {
+        var (loop, source) = (new TestLoop(), new TaskCompletionSource());
+        Task<bool>? task = null;
+        loop.Start();
+        loop.Post(() => task = WaitAsync());
+        loop.Turn();
+        loop.Stop();
+
+        // Neither the host nor another one on the same thread gets the rest of the method.
+        var next = new TestLoop();
+        next.Start();
+        TestLoop.OnOtherThread(source.SetResult);
+        Assert.IsTrue(task!.Wait(30_000));
+        Assert.IsTrue(task.Result);
+        Assert.IsFalse(next.Turn());
+        next.Stop();
+
+        async Task<bool> WaitAsync()
+        {
+            var thread = Environment.CurrentManagedThreadId;
+            await source.Task;
+            return thread != Environment.CurrentManagedThreadId && !Dispatcher.Current.IsRunning;
+        }
+    }
+
+    [TestMethod]
+    public void InvokeAsync_WithAnAction_TellsWhenItIsDone()
+    {
+        var loop = new TestLoop();
+        loop.Start();
+        var dispatcher = loop.Dispatcher!;
+        var log = new List<int>();
+        Assert.IsTrue(dispatcher.InvokeAsync(() => log.Add(1)).IsCompletedSuccessfully);
+        var (done, failed, canceled, late) = (Task.CompletedTask, Task.CompletedTask, Task.CompletedTask, Task.CompletedTask);
+        TestLoop.OnOtherThread(() =>
+        {
+            done = dispatcher.InvokeAsync(() => log.Add(2));
+            failed = dispatcher.InvokeAsync(ThrowFormat);
+            canceled = dispatcher.InvokeAsync(ThrowCanceled);
+        });
+        Assert.IsFalse(done.IsCompleted);
+        loop.Turn();
+        Assert.IsTrue(done.IsCompletedSuccessfully);
+        Assert.IsInstanceOfType<FormatException>(failed.Exception?.InnerException);
+        Assert.IsTrue(canceled.IsCanceled);
+        TestLoop.OnOtherThread(() => late = dispatcher.InvokeAsync(() => log.Add(3)));
+        loop.Stop();
+        Assert.IsTrue(late.IsCanceled);
+        Assert.AreEqual("1 2", string.Join(' ', log));
+
+        static void ThrowFormat() => throw new FormatException();
+        static void ThrowCanceled() => throw new OperationCanceledException();
+    }
+
+    [TestMethod]
     public void SynchronizationContext_IsTheOneOfBefore_AfterTheStop()
     {
         var before = new SynchronizationContext();
