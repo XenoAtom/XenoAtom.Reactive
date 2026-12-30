@@ -13,9 +13,10 @@ Reads, writes and runs allocate nothing once a run has run for the first time. T
 | Write a `State<T>` that no run reads | 1.0 ns |
 | Write a property that no run reads | 0.6 ns |
 | Write a `State<T>`, and run the run that reads it | 18 ns |
+| Write a property, and run the run that reads it | 32 ns |
 | Read a `Computed<T>` that no run reads | 6.4 ns |
 
-A property whose object [notifies its runs itself](bindable-properties.md#for-frameworks-objects-that-notify-their-runs) saves memory, not time. A read in a run takes 5.3 ns, because it asks the object. A write, and the run that reads the property, take 23 ns.
+A property whose object [notifies its runs itself](bindable-properties.md#for-frameworks-objects-that-notify-their-runs) saves memory. A read in a run takes 3.3 ns, because it asks the object. A write, and the run that reads the property, take 24 ns.
 
 ## Changes
 
@@ -62,6 +63,24 @@ The 8 bytes are for up to 64 properties of one class. Each class of a hierarchy 
 
 A link could be in the list of its run and in the list of its value at once, so that no value needs a list object. This was calculated for a control of XenoAtom.UI in a window, with 31 links and 16 values, 10 of them with several readers. Each link would need 16 bytes more, also with a pool: 500 to 710 bytes. The lists that this removes have about 770 bytes. A value with one reader, which most values are, would cost more than today. For thousands of objects with known readers, [`IRunNotifier`](bindable-properties.md#for-frameworks-objects-that-notify-their-runs) removes the links instead.
 
+## Size of a native app
+
+NativeAOT compiles generic code again for each value type. So the library keeps the code that depends on the type of a property small, and shares the rest. This is what one more property with a type of its own adds:
+
+| The property | Enum | Struct of 16 bytes |
+| :--- | ---: | ---: |
+| `[Bindable]`, read in a run and written | 1.4 KB | 1.4 KB |
+| The same, bound to a `State<T>` of this type | 2.6 KB | 3.4 KB |
+| `[Bindable(Kind = 1)]`, read in a run and written | 1.2 KB | 1.1 KB |
+
+A property with a type that another property has too adds about 0.9 KB. This is for .NET 11 on macOS with Arm64.
+
+`eng/native/size.sh` measures this for programs that it writes itself, and fails above a limit. Run it after a change of generic code. Three things make a method another one for each type, so that the compiler cannot share it:
+
+- It contains the type itself, for example in a cast.
+- It calls a virtual method that few classes override. The compiler then compares the class, to call the method directly.
+- It calls another generic method, also one that is shared.
+
 ## How it was measured
 
 BenchmarkDotNet on an Apple M4 Pro with .NET 11, in December 2026. Repeat it on your computer:
@@ -71,4 +90,4 @@ cd src/XenoAtom.Reactive.Benchmarks
 dotnet run -c Release -f net11.0 -- --filter '*'
 ```
 
-The first reads of a program are slower, until the JIT has compiled its loops for the last time. NativeAOT was not measured.
+The first reads of a program are slower, until the JIT has compiled its loops for the last time. The table is not for NativeAOT, where each read and write has to find its thread first. On macOS this takes about 3 ns.
