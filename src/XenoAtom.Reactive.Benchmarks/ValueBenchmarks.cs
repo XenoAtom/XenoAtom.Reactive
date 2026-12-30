@@ -14,7 +14,9 @@ public class ValueBenchmarks
     private readonly State<int>[] _readStates = [.. Enumerable.Range(0, Count).Select(static i => new State<int>(i))];
     private readonly Element[] _elements = [.. Enumerable.Range(0, Count).Select(static _ => new Element(new Theme(), null))];
     private readonly Element[] _readElements = [.. Enumerable.Range(0, Count).Select(static _ => new Element(new Theme(), null))];
+    private readonly Element[] _writtenElements = [.. Enumerable.Range(0, Count).Select(static _ => new Element(new Theme(), null))];
     private readonly FunctionRun[] _stateRuns;
+    private readonly FunctionRun[] _elementRuns;
     private readonly FunctionRun _readsStates;
     private readonly FunctionRun _readsProperties;
     private readonly FunctionRun _readsNothing;
@@ -23,10 +25,12 @@ public class ValueBenchmarks
     public ValueBenchmarks()
     {
         _stateRuns = [.. _readStates.Select(static state => new FunctionRun(() => state.Value))];
+        _elementRuns = [.. _writtenElements.Select(static element => new FunctionRun(() => element.Width))];
         _readsStates = new FunctionRun(() => ReadStates(_states));
         _readsProperties = new FunctionRun(() => ReadProperties(_readElements));
         _readsNothing = new FunctionRun(static () => 0);
         Array.ForEach(_stateRuns, static run => run.Update());
+        Array.ForEach(_elementRuns, static run => run.Update());
         _readsProperties.Update();
     }
 
@@ -73,6 +77,17 @@ public class ValueBenchmarks
         {
             _readStates[i].Value = value;
             _stateRuns[i].Update();
+        }
+    }
+
+    [Benchmark(OperationsPerInvoke = Count)]
+    public void WritePropertyWithAReader_AndUpdateIt()
+    {
+        var value = ++_value;
+        for (var i = 0; i < Count; i++)
+        {
+            _writtenElements[i].Width = value;
+            _elementRuns[i].Update();
         }
     }
 
