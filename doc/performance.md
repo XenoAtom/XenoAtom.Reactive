@@ -15,6 +15,8 @@ Reads, writes and runs allocate nothing once a run has run for the first time. T
 | Write a `State<T>`, and run the run that reads it | 18 ns |
 | Read a `Computed<T>` that no run reads | 6.4 ns |
 
+A property whose object [notifies its runs itself](bindable-properties.md#for-frameworks-objects-that-notify-their-runs) saves memory, not time. A read in a run takes 5.3 ns, because it asks the object. A write, and the run that reads the property, take 23 ns.
+
 ## Changes
 
 | | Time |
@@ -23,7 +25,7 @@ Reads, writes and runs allocate nothing once a run has run for the first time. T
 | A change goes through ten computed values to a run | 232 ns |
 | One of 10,000 controls changes, and its run in the queue runs | 43 ns |
 | All 10,000 controls run, each with six reads | 0.9 ms |
-| Create 10,000 controls, their runs and their links | 9.3 ms, 9.7 MB |
+| Create 10,000 controls, their runs and their links | 9.3 ms, 9.4 MB |
 | Post an action and run it | 9.4 ns |
 | `Set` of a `LiveState<T>` | 3.7 ns |
 
