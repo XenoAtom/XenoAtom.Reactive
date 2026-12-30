@@ -114,17 +114,20 @@ public abstract class ChangeListener
 
     /// <summary>Tells the listener of a thread that a value is about to change, if there is one.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void Writing(ReactiveContext context, DispatcherObject source, int id)
+    internal static void Writing(ReactiveContext context, DispatcherObject source, int id) => Writing(context, Diagnostics.GetBinding(source, id), id);
+
+    /// <inheritdoc cref="Writing(ReactiveContext, DispatcherObject, int)"/>
+    internal static void Writing(ReactiveContext context, Binding value, int id)
     {
         if (context is { Listener: { } listener, IsTelling: false })
         {
-            if (source is BindableTable { Owner: { } owner } && ReferenceEquals(owner, context.LeavingOwner) && id == context.LeavingId)
+            if (ReferenceEquals(value.Owner, context.LeavingOwner) && id == context.LeavingId)
             {
                 // The property leaves its source, and the listener knows the old value already.
                 return;
             }
 
-            var (value, writer) = (Diagnostics.GetBinding(source, id), context.Running);
+            var writer = context.Running;
             using (context.LeaveRuns())
             {
                 context.IsTelling = true;

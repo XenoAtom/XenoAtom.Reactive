@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.ComponentModel;
+using XenoAtom.Reactive.Inspection;
 
 namespace XenoAtom.Reactive;
 
@@ -128,7 +129,7 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
         if (GetSource(owner) != source.Binding)
         {
             ref var storage = ref _storage(owner);
-            storage.TellBeforeChange(owner, Id);
+            TellBeforeChange(owner);
             storage.SetBoundSource(owner, this, Id, source.Binding);
             NotifyChanged(owner);
         }
@@ -153,7 +154,7 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
             return;
         }
 
-        storage.TellBeforeChange(owner, Id);
+        TellBeforeChange(owner);
         storage.SetBoundSource(owner, this, Id, default);
         var version = storage.GetVersion(owner, Id);
         var context = ReactiveContext.Current;
@@ -178,6 +179,28 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
         if (storage.GetVersion(owner, Id) == version)
         {
             NotifyChanged(owner);
+        }
+    }
+
+    /// <summary>
+    /// Tells the listener of the thread that the property is about to change. One that nobody has read has no entry, and is told only when it has a
+    /// <see cref="Kind"/>: its object can have notified runs that read it.
+    /// </summary>
+    internal void TellBeforeChange(object owner)
+    {
+        if (!ChangeListener.IsAnyStarted)
+        {
+            return;
+        }
+
+        ref var storage = ref _storage(owner);
+        if (Kind != 0 && !storage.HasEntry(owner, Id))
+        {
+            ChangeListener.Writing(ReactiveContext.Current, new Binding(owner, this), Id);
+        }
+        else
+        {
+            storage.TellBeforeChange(owner, Id);
         }
     }
 
@@ -207,7 +230,7 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     {
         ref var storage = ref _storage(owner);
         storage.VerifyAccess(owner);
-        storage.TellBeforeChange(owner, Id);
+        TellBeforeChange(owner);
         storage.SetBoundSource(owner, this, Id, source);
         NotifyChanged(owner);
     }

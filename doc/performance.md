@@ -56,6 +56,10 @@ Each access by index looks which run reads. A `foreach` does this once, so prefe
 
 The 8 bytes are for up to 64 properties of one class. Each class of a hierarchy that declares bindable properties has its own. A value with two readers has a list of them with 64 bytes. With more, it is an array with 16 bytes for each.
 
+### What was tried
+
+A link could be in the list of its run and in the list of its value at once, so that no value needs a list object. This was calculated for a control of XenoAtom.UI in a window, with 31 links and 16 values, 10 of them with several readers. Each link would need 16 bytes more, also with a pool: 500 to 710 bytes. The lists that this removes have about 770 bytes. A value with one reader, which most values are, would cost more than today. For thousands of objects with known readers, [`IRunNotifier`](bindable-properties.md#for-frameworks-objects-that-notify-their-runs) removes the links instead.
+
 ## How it was measured
 
 BenchmarkDotNet on an Apple M4 Pro with .NET 11, in December 2026. Repeat it on your computer:

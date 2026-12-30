@@ -235,6 +235,7 @@ public struct BindableStorage : IEquatable<BindableStorage>
 
         var context = ReactiveContext.Current;
         context.Running?.VerifyWrite(context, _table, property.Id, property.IsCorrected, owner, property.Name);
+        property.TellBeforeChange(owner);
         field = value;
         try
         {

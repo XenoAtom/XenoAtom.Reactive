@@ -89,8 +89,8 @@ public partial class Control : IRunNotifier
 - `Kind` is a number that you choose for the properties that the same runs read.
 - `Notifies` says which runs the object notifies. Such a read is not recorded. All other runs are recorded as always, so a `Computed<T>` can read `control.Width` too.
 - A property that follows a source works as before: the run depends on the source.
-- When the run writes the property after it has read it, the write does not throw, and the run runs again.
-- `GetReads` does not have these reads. A `ChangeListener` hears the writes and the reasons.
+- When the run writes the property after it has read it, the write does not throw, and the run runs again. A run that never settles ends in a [`RunQueue`](runs.md) after `MaxRounds`, with a report that names the property.
+- [`GetReads`](inspection.md) does not have these reads. A `ChangeListener` hears the writes, with the old value too, and the reasons.
 
 Both methods must say the same. A run that `NotifyRuns` forgets keeps the old value, and nobody hears of it. So run your tests with this switch, which makes it an error that names the property and the run:
 

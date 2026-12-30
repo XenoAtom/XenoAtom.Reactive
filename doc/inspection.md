@@ -17,6 +17,7 @@ foreach (Binding read in ReactiveInspector.GetReads(run))
 
 - A `Binding` has the object as `Owner`, and the property as `Accessor.Name`. The owner of a value such as a `State<T>` or a `BindableList<T>` is the value itself.
 - `GetReads` has the reads of the last run. While the run runs, it has the reads until now.
+- It does not have the properties whose object [notifies the run itself](bindable-properties.md#for-frameworks-objects-that-notify-their-runs), because nobody remembers these reads. A `ChangeListener` hears them as the reason when the run is woken.
 - For a `Computed<T>` it has what the function has read when it ran last. It is empty when nobody has read the value yet.
 
 ## Which value is it?

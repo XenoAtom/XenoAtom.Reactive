@@ -64,7 +64,7 @@ internal sealed class ReactiveContext
     public long Changes;
 
     // The runs that became invalid while they were running, and who has written the value. They are told at their end.
-    private readonly List<(Run Run, Run? Writer)> _markedDuringRun = [];
+    private readonly List<(Run Run, RunInvalidation Reason)> _markedDuringRun = [];
 
     /// <summary>The number of runs created on this thread.</summary>
     public int RunCount;
@@ -89,23 +89,23 @@ internal sealed class ReactiveContext
         return table;
     }
 
-    /// <summary>Remembers who has made a running run invalid, until <see cref="TakeWriterDuringRun"/>.</summary>
-    public void AddWriterDuringRun(Run run, Run? writer) => _markedDuringRun.Add((run, writer));
+    /// <summary>Remembers why a running run has become invalid, until <see cref="TakeReasonDuringRun"/>.</summary>
+    public void AddReasonDuringRun(Run run, in RunInvalidation reason) => _markedDuringRun.Add((run, reason));
 
-    /// <summary>Gets who has made a run invalid that has just ended, or <see langword="null"/> for a change outside of runs.</summary>
-    public Run? TakeWriterDuringRun(Run run)
+    /// <summary>Gets why a run has become invalid that has just ended.</summary>
+    public RunInvalidation TakeReasonDuringRun(Run run)
     {
         for (var i = _markedDuringRun.Count - 1; i >= 0; i--)
         {
-            var (marked, writer) = _markedDuringRun[i];
+            var (marked, reason) = _markedDuringRun[i];
             if (ReferenceEquals(marked, run))
             {
                 _markedDuringRun.RemoveAt(i);
-                return writer;
+                return reason;
             }
         }
 
-        return null;
+        return default;
     }
 
     /// <summary>Runs code outside of all runs until the result is disposed: it can write, and nothing depends on what it reads.</summary>

@@ -230,6 +230,73 @@ public sealed partial class RunNotifierTests
         Assert.IsTrue(layout.IsInvalid);
     }
 
+    /// <summary>The same as in <see cref="InspectionTests.Listener_SeesTheValueBeforeAndAfterAWrite"/>, for a property that no run is recorded for.</summary>
+    [TestMethod]
+    public void Listener_SeesTheValueBeforeAndAfterAWrite()
+    {
+        var other = new State<int>(7);
+        var box = new Box { Width = 2 };
+        box.Layout = new LayoutRun(box);
+        box.Layout.Update();
+        _ = new Computed<int>(() => other.Value).Value;
+        var reader = new TestRun(() => _ = other.Value);
+        reader.Update();
+        var log = new Log { HasValues = true };
+        log.Start();
+        try
+        {
+            box.Width = 3;
+            box.Width = 3;
+            box.Bind.Width.BindTo(other);
+            box.Width = 8;
+            box.Bind.Width.Unbind();
+            box.Bind.Width.BindTo(other);
+            box.Bind.Width.BindTo(9);
+            var change = ReactiveInspector.Override(box.Bind.Width, 10);
+            box.Layout.Update();
+            box.Width = 11;
+            change.Restore();
+        }
+        finally
+        {
+            log.Stop();
+        }
+
+        Assert.AreSequenceEqual(
+            [
+                "Box.Width: 2 -> 3",
+                "Box.Width: 3 -> 7",
+                "State<Int32>: 7 -> 8",
+                "Box.Width: 8 -> 8",
+                "Box.Width: 8 -> 8",
+                "Box.Width: 8 -> 9",
+                "Box.Width: 9 -> 10",
+                "Override of Box.Width: 10 -> 11",
+                "Box.Width: 11 -> 9",
+            ],
+            log.Lines);
+    }
+
+    [TestMethod]
+    public void EndlessWrites_EndWithAReportThatNamesTheProperty()
+    {
+        var (queue, reports, count) = (new RunQueue(), new List<string>(), 0);
+        queue.LoopDetected += loop => reports.Add(loop.ToString());
+        var box = new Box { Width = 1 };
+        Run? run = null;
+        run = queue.Add(() =>
+        {
+            count++;
+            box.Width++;
+        });
+        box.Reader = run;
+        Assert.IsFalse(queue.Flush());
+        Assert.AreEqual(queue.MaxRounds, count);
+        Assert.HasCount(1, reports);
+        Assert.Contains("Box.Width, written by", reports[0]);
+        run.Dispose();
+    }
+
     [TestMethod]
     public void HookThatThrows_HidesNothing()
     {
@@ -280,19 +347,22 @@ public sealed partial class RunNotifierTests
 
         public bool Forgets { get; set; }
 
+        public Run? Reader { get; set; }
+
         [Bindable(Kind = LayoutKind)]
         public partial int Width { get; set; }
 
         [Bindable(Kind = PictureKind)]
         public partial int Color { get; set; }
 
-        bool IRunNotifier.Notifies(Run run, int kind) => kind == LayoutKind && ReferenceEquals(run, Layout);
+        bool IRunNotifier.Notifies(Run run, int kind) => kind == LayoutKind && (ReferenceEquals(run, Layout) || ReferenceEquals(run, Reader));
 
         void IRunNotifier.NotifyRuns(Binding property, int kind)
         {
             if (kind == LayoutKind && !Forgets)
             {
                 Layout?.Invalidate(property);
+                Reader?.Invalidate(property);
             }
         }
     }
@@ -342,10 +412,28 @@ public sealed partial class RunNotifierTests
 
     private sealed class Log : ChangeListener
     {
+        private object? _old;
+
+        /// <summary>Gets whether it writes values instead of runs.</summary>
+        public bool HasValues { get; init; }
+
         public List<string> Lines { get; } = [];
 
-        protected override void OnWritten(Binding value, Run? writer) => Lines.Add(writer is null ? $"{value}" : $"{value}, by {writer}");
+        protected override void OnWriting(Binding value, Run? writer) => ReactiveInspector.TryGetValue(value, out _old);
 
-        protected override void OnWoken(Run run, in RunInvalidation reason) => Lines.Add($"{run}: {reason}");
+        protected override void OnWritten(Binding value, Run? writer)
+        {
+            ReactiveInspector.TryGetValue(value, out var now);
+            Lines.Add(HasValues ? $"{value}: {_old} -> {now}" : writer is null ? $"{value}" : $"{value}, by {writer}");
+            _old = "?";
+        }
+
+        protected override void OnWoken(Run run, in RunInvalidation reason)
+        {
+            if (!HasValues)
+            {
+                Lines.Add($"{run}: {reason}");
+            }
+        }
     }
 }
