@@ -101,7 +101,7 @@ Both methods must say the same. A run that `NotifyRuns` forgets keeps the old va
 </ItemGroup>
 ```
 
-The check remembers all of these reads, so it needs memory and time. Do not use it in an app.
+The check remembers all of these reads, so it needs memory and time. Do not use it in an app: one that is trimmed or compiled with NativeAOT does not contain it. To test such a program with the check, add `Trim="true"` to the option. Without it the switch does nothing there.
 
 ## Records
 

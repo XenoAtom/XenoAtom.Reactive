@@ -1,0 +1,8 @@
+<linker>
+  <!-- A program that is trimmed has the check of the notifications only when it sets the switch. Without this file it is there unless the switch is false. -->
+  <assembly fullname="XenoAtom.Reactive">
+    <type fullname="XenoAtom.Reactive.NotificationCheck">
+      <method signature="System.Boolean get_IsEnabled()" body="stub" value="false" feature="XenoAtom.Reactive.CheckNotifications" featurevalue="false" featuredefault="true" />
+    </type>
+  </assembly>
+</linker>

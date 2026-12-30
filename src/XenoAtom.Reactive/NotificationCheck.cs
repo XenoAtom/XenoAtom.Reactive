@@ -20,7 +20,7 @@ internal static class NotificationCheck
     private static readonly ConditionalWeakTable<Run, List<Binding>> s_reads = [];
     private static readonly Lock s_lock = new();
 
-    /// <summary>Gets a value indicating whether the check runs. A program that is trimmed with the switch off does not contain it.</summary>
+    /// <summary>Gets a value indicating whether the check runs. A program that is trimmed contains it only with the switch on: see ILLink.Substitutions.xml.</summary>
     [FeatureSwitchDefinition(Switch)]
     public static bool IsEnabled { get; } = AppContext.TryGetSwitch(Switch, out var isEnabled) && isEnabled;
 
