@@ -65,7 +65,7 @@ internal sealed record BindablePropertyModel(
             IsFirstOfType(property, context.SemanticModel.Compilation, cancellationToken) ? GetInherited(type, context.SemanticModel.Compilation, cancellationToken) : default);
     }
 
-    private static bool OverridesBindableProperty(IPropertySymbol property)
+    internal static bool OverridesBindableProperty(IPropertySymbol property)
     {
         for (var current = property.OverriddenProperty; current is not null; current = current.OverriddenProperty)
         {

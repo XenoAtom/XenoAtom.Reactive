@@ -66,7 +66,8 @@ internal sealed class PropertyOverride<T> : PropertyOverride
 
     internal override string Description => $"Override of {_property}";
 
-    private bool IsCorrected => _property.Accessor.IsCorrected;
+    // The object of a property with a Kind notifies its runs, which can write the property after they have read it. A tool must not turn this into an error.
+    private bool IsCorrected => _property.Accessor.IsCorrected || _property.GetProperty().Kind != 0;
 
     public static PropertyOverride<T> Create(Binding<T> property, T value)
     {

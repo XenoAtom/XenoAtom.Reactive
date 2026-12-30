@@ -54,7 +54,7 @@ internal static class NotificationCheck
             var readers = s_readers.GetOrCreateValue(property.Owner);
             if (!readers.TryGetValue(property.Accessor, out var runs))
             {
-                readers.Add(property.Accessor, runs = []);
+                readers.Add(property.Accessor, runs = new HashSet<Run>(ReferenceEqualityComparer.Instance));
             }
 
             if (runs.Add(run))
@@ -76,7 +76,8 @@ internal static class NotificationCheck
                 // No LINQ: tests that count allocations run with the check too.
                 foreach (var run in runs)
                 {
-                    if (!run.IsInvalid)
+                    // One that is only marked compares what it has read, and may not run.
+                    if (!run.IsForced)
                     {
                         forgotten = run;
                         break;

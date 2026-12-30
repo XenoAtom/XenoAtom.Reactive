@@ -54,6 +54,22 @@ public sealed class BindableGeneratorTests
     public void Class_Compiles(string _, string source) => new TestProject(source).Emit();
 
     [TestMethod]
+    public void DynamicPropertyWithAKind_NeedsNoBinder()
+    {
+        var project = new TestProject("""
+            public partial class C : IRunNotifier
+            {
+                [Bindable(Kind = 1)] public partial dynamic? X { get; set; }
+                public bool Notifies(Run run, int kind) => false;
+                public void NotifyRuns(Binding property, int kind) { }
+            }
+            """);
+        using var reader = new PEReader(new MemoryStream(project.Emit()));
+        var metadata = reader.GetMetadataReader();
+        Assert.DoesNotContain("Microsoft.CSharp", metadata.AssemblyReferences.Select(h => metadata.GetString(metadata.GetAssemblyReference(h).Name)));
+    }
+
+    [TestMethod]
     public void Class_HasNoOtherMembersThanBind()
     {
         var project = new TestProject("public sealed partial class C { [Bindable] public partial int X { get; set; } }");

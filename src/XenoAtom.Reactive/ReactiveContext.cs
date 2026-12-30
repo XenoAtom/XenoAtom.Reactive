@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using XenoAtom.Reactive.Inspection;
 
 namespace XenoAtom.Reactive;
@@ -63,6 +64,9 @@ internal sealed class ReactiveContext
     /// <summary>Counts the changes of values on this thread, and its dispatchers.</summary>
     public long Changes;
 
+    // Whether an object notifies its runs, and the first exception of one of them.
+    private (bool IsNotifying, ExceptionDispatchInfo? Exception) _notification;
+
     // The runs that became invalid while they were running, and who has written the value. They are told at their end.
     private readonly List<(Run Run, RunInvalidation Reason)> _markedDuringRun = [];
 
@@ -89,8 +93,57 @@ internal sealed class ReactiveContext
         return table;
     }
 
+    /// <summary>
+    /// Lets an <see cref="IRunNotifier"/> notify all of its runs, also when the hook of one throws: <see cref="Run.Invalidate(Binding)"/> gives the exception
+    /// to <see cref="TryKeep"/> meanwhile.
+    /// </summary>
+    /// <returns>What <see cref="EndToNotify"/> needs.</returns>
+    public (bool IsNotifying, ExceptionDispatchInfo? Exception) StartToNotify()
+    {
+        var outer = _notification;
+        _notification = (true, null);
+        return outer;
+    }
+
+    /// <summary>Throws the first exception that was kept.</summary>
+    public void EndToNotify((bool IsNotifying, ExceptionDispatchInfo? Exception) outer)
+    {
+        var exception = _notification.Exception;
+        _notification = outer;
+        exception?.Throw();
+    }
+
+    /// <summary>Keeps an exception until all runs are notified.</summary>
+    /// <returns><see langword="false"/> when nobody notifies.</returns>
+    public bool TryKeep(Exception exception)
+    {
+        if (!_notification.IsNotifying)
+        {
+            return false;
+        }
+
+        _notification.Exception ??= ExceptionDispatchInfo.Capture(exception);
+        return true;
+    }
+
     /// <summary>Remembers why a running run has become invalid, until <see cref="TakeReasonDuringRun"/>.</summary>
     public void AddReasonDuringRun(Run run, in RunInvalidation reason) => _markedDuringRun.Add((run, reason));
+
+    /// <summary>
+    /// A running run that is invalid already has to run because of a property whose object has notified it. This is the better reason: whether the first one
+    /// makes it run again is not known before its end.
+    /// </summary>
+    public void ReplaceReasonDuringRun(Run run, in RunInvalidation reason)
+    {
+        for (var i = _markedDuringRun.Count - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(_markedDuringRun[i].Run, run))
+            {
+                _markedDuringRun[i] = (run, reason);
+                return;
+            }
+        }
+    }
 
     /// <summary>Gets why a run has become invalid that has just ended.</summary>
     public RunInvalidation TakeReasonDuringRun(Run run)

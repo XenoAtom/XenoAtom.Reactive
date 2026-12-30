@@ -129,12 +129,20 @@ public struct BindableStorage : IEquatable<BindableStorage>
         ArgumentNullException.ThrowIfNull(property);
         var context = ReactiveContext.Current;
         var run = context.Tracker;
-        if (run is null || !((IRunNotifier)owner).Notifies(run, property.Kind) || !TryAcquire(context, owner))
+        if (run is null or ComputedRun)
         {
-            var isRead = owner is DispatcherObject known ? TryRead(known, property.Id) : TryRead(owner, property.Id);
-            return isRead ? value : Read(owner, value, property);
+            // Also the function of a computed value is recorded, whatever the object says: whoever reads the value depends on what the function has read.
+            return ReadRecorded(owner, value, property);
         }
 
+        // Before code of others: another thread must not come further.
+        Acquire(context, owner);
+        if (run.IsDisposed || !((IRunNotifier)owner).Notifies(run, property.Kind))
+        {
+            return ReadRecorded(owner, value, property);
+        }
+
+        run.AddUnrecordedRead();
         if (NotificationCheck.IsEnabled)
         {
             NotificationCheck.Read(run, new Binding(owner, property));
@@ -237,6 +245,9 @@ public struct BindableStorage : IEquatable<BindableStorage>
         context.Running?.VerifyWrite(context, _table, property.Id, property.IsCorrected, owner, property.Name);
         property.TellBeforeChange(owner);
         field = value;
+
+        // The listener can have been the first one that reads the property.
+        table = GetTable(owner);
         try
         {
             if (table is not null && table.HasEntry(property.Id))
@@ -317,22 +328,17 @@ public struct BindableStorage : IEquatable<BindableStorage>
     /// <summary>Marks what has read a property that has an entry.</summary>
     internal readonly void NotifyChanged(object owner, int id) => GetTable(owner)!.NotifyChanged(ReactiveContext.Current, id);
 
-    /// <summary>
-    /// Checks the thread, and gives an object to the dispatcher that runs on it, as each read of a run does. One that knows no dispatcher needs its table for
-    /// this.
-    /// </summary>
-    /// <returns><see langword="false"/> when the read has to be recorded for it.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private readonly bool TryAcquire(ReactiveContext context, object owner)
+    /// <summary>Reads a property like one without a <see cref="BindableAttribute.Kind"/>.</summary>
+    private T ReadRecorded<T>(object owner, T value, BindableProperty<T> property)
     {
-        if (owner is DispatcherObject known)
-        {
-            known.Acquire(context);
-            return true;
-        }
-
-        return GetTable(owner) is { } table && table.BelongsTo(context);
+        var isRead = owner is DispatcherObject known ? TryRead(known, property.Id) : TryRead(owner, property.Id);
+        return isRead ? value : Read(owner, value, property);
     }
+
+    /// <summary>Checks the thread, and gives an object to the dispatcher that runs on it. One that knows no dispatcher has a table for this.</summary>
+    /// <exception cref="InvalidOperationException">The object belongs to another thread.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Acquire(ReactiveContext context, object owner) => (owner as DispatcherObject ?? GetOrCreateTable(owner).ThreadOwner).Acquire(context);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryRead(ReactiveContext context, object owner, BindableTable table, int id)

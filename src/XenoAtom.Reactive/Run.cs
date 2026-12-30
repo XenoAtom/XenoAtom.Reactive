@@ -49,6 +49,12 @@ public abstract class Run : DispatcherObject, IDisposable
 
         /// <summary>The run looks whether its computed values are other ones.</summary>
         Checking = 32,
+
+        /// <summary>
+        /// The run has read something that is not recorded, because the object notifies it. The links do not have all objects then, which must belong to the
+        /// dispatcher of this run.
+        /// </summary>
+        HasUnrecordedReads = 64,
     }
 
     private Link[] _links = [];
@@ -115,6 +121,9 @@ public abstract class Run : DispatcherObject, IDisposable
     /// <summary>The last <see cref="RunQueue.Flush"/> that this run took part in, and how often it ran in it.</summary>
     internal (int Number, int Rounds) Flush;
 
+    /// <summary>Gets a value indicating whether the run has to run, whatever it has read.</summary>
+    internal bool IsForced => (_states & States.Forced) != 0;
+
     internal bool IsConnected => (_states & States.Connected) != 0;
 
     /// <summary>Gets a value indicating whether the run runs, or looks whether it has to.</summary>
@@ -170,6 +179,11 @@ public abstract class Run : DispatcherObject, IDisposable
     {
         var context = ReactiveContext.Current;
         VerifyAccess(context);
+        if (IsDisposed)
+        {
+            return;
+        }
+
         _states |= States.Forced;
         Mark(new RunInvalidation(source: null, id: 0, context.Running));
     }
@@ -184,9 +198,30 @@ public abstract class Run : DispatcherObject, IDisposable
     {
         var context = ReactiveContext.Current;
         VerifyAccess(context);
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        var reason = new RunInvalidation(property, context.Running);
+        if (IsRunning && IsInvalid && !IsForced)
+        {
+            context.ReplaceReasonDuringRun(this, reason);
+        }
+
         _states |= States.Forced;
-        Mark(new RunInvalidation(property, context.Running));
+        try
+        {
+            Mark(reason);
+        }
+        catch (Exception exception) when (context.TryKeep(exception))
+        {
+            // The object can have more runs to notify.
+        }
     }
+
+    /// <summary>Remembers that the run has read something for which it has no link.</summary>
+    internal void AddUnrecordedRead() => _states |= States.HasUnrecordedReads;
 
     /// <summary>
     /// Ends this run: it depends on nothing any more, and cannot run again. A run that runs goes on to its end.
@@ -333,7 +368,15 @@ public abstract class Run : DispatcherObject, IDisposable
     private bool HasNewValue(ReactiveContext context, Run? outer, out Link newer)
     {
         // Before anything changes: another thread must not get to the state of a run that is in use.
+        var isOther = !BelongsTo(context);
         Acquire(context);
+        if (isOther && (_states & States.HasUnrecordedReads) != 0)
+        {
+            // It reads everything again, and what it reads belongs to the dispatcher then.
+            newer = default;
+            _states |= States.Invalid | States.Forced;
+            return true;
+        }
 
         // A change from here on marks the run again: the function of a computed value can start a loader, which writes something that this
         // run has looked at already.
@@ -398,7 +441,7 @@ public abstract class Run : DispatcherObject, IDisposable
         _outer = outer;
         _cursor = 0;
         _start = ++context.Clock;
-        _states = (_states & ~(States.Invalid | States.Forced)) | States.Running;
+        _states = (_states & ~(States.Invalid | States.Forced | States.HasUnrecordedReads)) | States.Running;
         if (NotificationCheck.IsEnabled)
         {
             NotificationCheck.Forget(this);

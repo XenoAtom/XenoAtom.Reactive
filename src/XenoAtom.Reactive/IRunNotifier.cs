@@ -27,8 +27,8 @@ public interface IRunNotifier
     /// <param name="kind">The <see cref="BindableAttribute.Kind"/> of the property.</param>
     /// <returns>Whether the run is notified.</returns>
     /// <remarks>
-    /// It is called for each read of such a property in a run, so it has to be fast. When the run writes the property after it has read it, the write does
-    /// not throw, and the run runs again.
+    /// It is called for each read of such a property in a run, so it has to be fast. It is not called for the function of a <see cref="Computed{T}"/>, which is
+    /// always recorded. When the run writes the property after it has read it, the write does not throw, and the run runs again.
     /// </remarks>
     bool Notifies(Run run, int kind);
 
@@ -38,6 +38,9 @@ public interface IRunNotifier
     /// </summary>
     /// <param name="property">The property of this object.</param>
     /// <param name="kind">Its kind.</param>
-    /// <remarks>It is called in the middle of a write, so it must not run anything and must not write any value.</remarks>
+    /// <remarks>
+    /// It is called in the middle of a write, so it must not run anything and must not write any value. When the hook of a run throws, the others are notified
+    /// nevertheless, and the exception comes out of the write.
+    /// </remarks>
     void NotifyRuns(Binding property, int kind);
 }

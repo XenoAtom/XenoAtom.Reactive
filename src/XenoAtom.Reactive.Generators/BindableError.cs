@@ -46,7 +46,7 @@ internal sealed record BindableError(DiagnosticDescriptor Descriptor, string Fil
     private static readonly DiagnosticDescriptor KindNeedsNotifier = Create(
         "XAR007",
         "The object of a property with a Kind must notify the runs",
-        "The bindable property '{0}' has a Kind, so its class '{1}' must implement IRunNotifier, and cannot be a record");
+        "The bindable property '{0}' has a Kind, so its class '{1}' must implement IRunNotifier and cannot be a record, and the property cannot override a bindable one");
 
     /// <summary>Gets a value indicating whether a property is bindable, and the generator writes it or has written it.</summary>
     public static bool IsWritten(IPropertySymbol property, Compilation compilation, CancellationToken cancellationToken)
@@ -91,7 +91,7 @@ internal sealed record BindableError(DiagnosticDescriptor Descriptor, string Fil
         }
 
         if (Names.GetBindableAttribute(property)!.NamedArguments.Any(static argument => argument is { Key: Names.Kind, Value.Value: not (null or 0) })
-            && (type.IsRecord || !type.AllInterfaces.Any(static type => Names.IsFromLibrary(type, "IRunNotifier"))))
+            && (type.IsRecord || BindablePropertyModel.OverridesBindableProperty(property) || !type.AllInterfaces.Any(static type => Names.IsFromLibrary(type, "IRunNotifier"))))
         {
             return Error(KindNeedsNotifier, property.Name, type.Name);
         }

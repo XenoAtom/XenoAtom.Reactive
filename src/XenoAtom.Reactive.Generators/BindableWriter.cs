@@ -70,18 +70,18 @@ internal static class BindableWriter
     {
         var (name, storage, id) = (Escape(property.Name), GetStorage(index), index % PropertiesOfStorage);
 
+        // An argument of the type dynamic would make a call at run time out of this one, which NativeAOT does not have.
+        var cast = property.PropertyType is "dynamic" or "dynamic?" ? "(object?)" : "";
         if (property.Kind != 0)
         {
             WriteProperty(
                 writer,
                 property,
-                $"this.{storage}.ReadOfKind(this, field, {Properties}.{name})",
-                $"this.{storage}.WriteOfKind(this, ref field, value, {Properties}.{name})");
+                $"this.{storage}.ReadOfKind(this, {cast}field, {Properties}.{name})",
+                $"this.{storage}.WriteOfKind(this, ref field, {cast}value, {Properties}.{name})");
             return;
         }
 
-        // An argument of the type dynamic would make a call at run time out of this one, which NativeAOT does not have.
-        var cast = property.PropertyType is "dynamic" or "dynamic?" ? "(object?)" : "";
         var write = property.Type.IsRecord ? "WriteInRecord" : "Write";
         WriteProperty(
             writer,

@@ -88,8 +88,9 @@ public partial class Control : IRunNotifier
 
 - `Kind` is a number that you choose for the properties that the same runs read.
 - `Notifies` says which runs the object notifies. Such a read is not recorded. All other runs are recorded as always, so a `Computed<T>` can read `control.Width` too.
-- A property that follows a source works as before: the run depends on the source.
-- When the run writes the property after it has read it, the write does not throw, and the run runs again. A run that never settles ends in a [`RunQueue`](runs.md) after `MaxRounds`, with a report that names the property.
+- The function of a `Computed<T>` is always recorded, whatever `Notifies` says.
+- A property that follows a source works as before: the run depends on the source, and a write follows the [rules](runs.md#write-rules) of the source.
+- When the run writes a property with a value of its own after it has read it, the write does not throw, and the run runs again. A run that never settles ends in a [`RunQueue`](runs.md) after `MaxRounds`, with a report that names the property.
 - [`GetReads`](inspection.md) does not have these reads. A `ChangeListener` hears the writes, with the old value too, and the reasons.
 
 Both methods must say the same. A run that `NotifyRuns` forgets keeps the old value, and nobody hears of it. So run your tests with this switch, which makes it an error that names the property and the run:
@@ -119,7 +120,7 @@ The check remembers all of these reads, so it needs memory and time. Do not use 
 | `XAR004` | Error | The type of the property cannot be the type argument of a binding, such as `Span<T>`, or a type parameter that allows it |
 | `XAR005` | Error | A bindable property must be in a class, and not in a struct |
 | `XAR006` | Error | A property of a record cannot follow another value |
-| `XAR007` | Error | A property with a `Kind` must be in a class that implements `IRunNotifier`, and not in a record |
+| `XAR007` | Error | A property with a `Kind` must be in a class that implements `IRunNotifier`, and not in a record. It cannot override a bindable property |
 | `XAR101` | Warning | A computed value reads nothing that can change |
 | `XAR102` | Warning | A computed value writes |
 | `XAR103` | Warning | A property such as `State<int> Count => new(0)` creates a new value each time |

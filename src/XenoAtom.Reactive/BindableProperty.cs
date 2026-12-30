@@ -207,10 +207,17 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     /// <summary>Marks what has read the property, when it has another source.</summary>
     private void NotifyChanged(object owner)
     {
-        _storage(owner).NotifyChanged(owner, Id);
-        if (Kind != 0)
+        try
         {
-            NotifyRuns(owner);
+            _storage(owner).NotifyChanged(owner, Id);
+        }
+        finally
+        {
+            // Also when a listener or a run that was marked throws: no run must miss a change.
+            if (Kind != 0)
+            {
+                NotifyRuns(owner);
+            }
         }
     }
 
@@ -218,7 +225,17 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     internal void NotifyRuns(object owner)
     {
         var property = new Binding(owner, this);
-        ((IRunNotifier)owner).NotifyRuns(property, Kind);
+        var context = ReactiveContext.Current;
+        var outer = context.StartToNotify();
+        try
+        {
+            ((IRunNotifier)owner).NotifyRuns(property, Kind);
+        }
+        finally
+        {
+            context.EndToNotify(outer);
+        }
+
         if (NotificationCheck.IsEnabled)
         {
             NotificationCheck.Verify(property);

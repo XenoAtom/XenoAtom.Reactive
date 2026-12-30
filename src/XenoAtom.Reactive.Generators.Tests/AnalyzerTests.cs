@@ -12,6 +12,7 @@ public sealed class AnalyzerTests
     [DataRow("public class Outer { public partial class C { [Bindable] public partial int X { get; set; } } }", "XAR001", "'Outer' must be partial")]
     [DataRow("public partial class C { [Bindable(Kind = 1)] public partial int X { get; set; } }", "XAR007", "'C' must implement IRunNotifier")]
     [DataRow("public partial record C : IRunNotifier { [Bindable(Kind = 1)] public partial int X { get; set; } public bool Notifies(Run run, int kind) => false; public void NotifyRuns(Binding property, int kind) { } }", "XAR007", "cannot be a record")]
+    [DataRow("public partial class A { [Bindable] public virtual partial int X { get; set; } } public partial class B : A, IRunNotifier { [Bindable(Kind = 1)] public override partial int X { get; set; } public bool Notifies(Run run, int kind) => false; public void NotifyRuns(Binding property, int kind) { } }", "XAR007", "cannot override a bindable one")]
     [DataRow("public partial struct C { [Bindable] public partial int X { get; set; } }", "XAR005", "'X' must be in a class")]
     [DataRow("public partial interface C { [Bindable] public partial int X { get; set; } }", "XAR005", "'X' must be in a class")]
     [DataRow("file partial class C { [Bindable] public partial int X { get; set; } }", "XAR001", "not local to its file")]
