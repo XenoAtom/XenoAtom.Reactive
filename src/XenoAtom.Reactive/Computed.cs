@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 
 namespace XenoAtom.Reactive;
@@ -57,11 +58,14 @@ public sealed class Computed<T> : ReactiveValue
             if (!_function.BringUpToDate(context, context.Running))
             {
                 context.Tracker?.ReadInputsOfLoop(context, _function);
-                ThrowReadsItself();
+                _function.ThrowReadsItself();
             }
 
             TrackRead(context);
-            return GetResult();
+
+            // These lines are twice in this class on purpose: NativeAOT shares a method between types only when it calls no other generic one.
+            _exception?.Throw();
+            return _value;
         }
     }
 
@@ -77,10 +81,11 @@ public sealed class Computed<T> : ReactiveValue
         VerifyAccess(context);
         if (!_function.BringUpToDate(context, context.Running))
         {
-            ThrowReadsItself();
+            _function.ThrowReadsItself();
         }
 
-        return GetResult();
+        _exception?.Throw();
+        return _value;
     }
 
     /// <summary>
@@ -118,25 +123,6 @@ public sealed class Computed<T> : ReactiveValue
 
     internal override void OnLastReaderGone() => _function.Connect(isConnected: false);
 
-    private T GetResult()
-    {
-        _exception?.Throw();
-        return _value;
-    }
-
-    [DoesNotReturn]
-    private void ThrowReadsItself()
-        => throw new InvalidOperationException($"{Diagnostics.Describe(this)} reads itself, directly or through another computed value.");
-
-    private void SetResult(T value, ExceptionDispatchInfo? exception)
-    {
-        _value = value;
-        _exception = exception;
-
-        // Whoever depends on this value was marked when the input changed, and compares the version now.
-        Entry.Version++;
-    }
-
     private sealed class Function(Computed<T> owner, Func<T> compute) : ComputedRun
     {
         private bool _hasRun;
@@ -154,7 +140,8 @@ public sealed class Computed<T> : ReactiveValue
         {
             var isFirst = !_hasRun;
             _hasRun = true;
-            T value;
+            T value = default!;
+            ExceptionDispatchInfo? thrown = null;
             try
             {
                 value = compute();
@@ -167,21 +154,35 @@ public sealed class Computed<T> : ReactiveValue
             }
             catch (Exception exception)
             {
-                owner.SetResult(default!, ExceptionDispatchInfo.Capture(exception));
-                return;
+                value = default!;
+                thrown = ExceptionDispatchInfo.Capture(exception);
             }
 
-            owner.SetResult(value, exception: null);
+            owner._value = value;
+            owner._exception = thrown;
+
+            // Whoever depends on this value was marked when the input changed, and compares the version now.
+            owner.Entry.Version++;
         }
 
         protected override void OnInvalidated(in RunInvalidation invalidation) => invalidation.MarkReadersOf(owner);
     }
 
-    private sealed class Accessor() : BindingAccessor<T>(nameof(Value), isReadOnly: true, isCorrected: false)
+    private sealed class Accessor() : BindingAccessor<T>(isReadOnly: true, isCorrected: false)
     {
         public static readonly Accessor Instance = new();
 
         public override T GetValue(object owner) => ((Computed<T>)owner).Value;
+
+        private protected override void AccessOther(ReactiveContext context, object owner, BindableSlot value, bool isWrite)
+        {
+            if (isWrite)
+            {
+                throw CreateReadOnlyException(owner);
+            }
+
+            value.Set(((Computed<T>)owner).Value);
+        }
 
         internal override bool TryLook(object owner, out T value)
         {
@@ -195,10 +196,16 @@ public sealed class Computed<T> : ReactiveValue
 }
 
 /// <summary>The run of a computed value. It is among the readers of its inputs only while a run reads the value.</summary>
-internal abstract class ComputedRun() : Run(isConnected: false)
+internal abstract class ComputedRun : Run
 {
     // The number of changes on the thread when the inputs were compared last.
     private long _checkedAt = -1;
+
+    // Not inlined into the constructor of each Computed<T>.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    protected ComputedRun() : base(isConnected: false)
+    {
+    }
 
     public sealed override bool IsPure => true;
 
@@ -209,6 +216,11 @@ internal abstract class ComputedRun() : Run(isConnected: false)
     protected abstract ReactiveValue Value { get; }
 
     public void Connect(bool isConnected) => SetConnected(isConnected);
+
+    /// <summary>Tells that the function reads the value that it computes.</summary>
+    [DoesNotReturn]
+    public void ThrowReadsItself()
+        => throw new InvalidOperationException($"{Diagnostics.Describe(Value)} reads itself, directly or through another computed value.");
 
     /// <summary>Computes the value again when one of its inputs is another one.</summary>
     /// <param name="context">The context of the calling thread.</param>

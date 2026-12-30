@@ -72,6 +72,7 @@ internal sealed class BindableTable : DispatcherObject
     }
 
     /// <summary>Gets the property that another one follows. It is empty when the property has a value of its own.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Binding GetBoundSource(int id)
     {
         foreach (ref readonly var bound in _bound.AsSpan())
@@ -83,6 +84,16 @@ internal sealed class BindableTable : DispatcherObject
         }
 
         return default;
+    }
+
+    /// <summary>Gets the value of the property that another one follows. Nothing happens when it follows none.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void ReadSource(ReactiveContext context, int id, BindableSlot value)
+    {
+        if (HasBoundProperties && GetBoundSource(id) is { IsEmpty: false } source)
+        {
+            source.Accessor.ReadTo(context, source.Owner, value);
+        }
     }
 
     /// <summary>Sets the property that another one follows, or an empty one.</summary>

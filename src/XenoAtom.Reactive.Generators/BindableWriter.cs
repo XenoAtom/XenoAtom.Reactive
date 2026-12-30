@@ -70,8 +70,7 @@ internal static class BindableWriter
     {
         var (name, storage, id) = (Escape(property.Name), GetStorage(index), index % PropertiesOfStorage);
 
-        // An argument of the type dynamic would make a call at run time out of this one, which NativeAOT does not have.
-        var cast = property.PropertyType is "dynamic" or "dynamic?" ? "(object?)" : "";
+        var cast = GetDynamicCast(property);
         if (property.Kind != 0)
         {
             WriteProperty(
@@ -152,14 +151,22 @@ internal static class BindableWriter
                 writer.Line();
             }
 
-            // Function pointers would do, but an app needs AllowUnsafeBlocks for them.
-            var setter = property.IsReadOnly ? "null" : $"static (owner, value) => (({type.FullName})owner).{name} = value";
+            // One delegate without the type of the property: NativeAOT adds about 1 KB for each type that a generic delegate has. Function pointers would do
+            // too, but an app needs AllowUnsafeBlocks for them.
+            var (owner, propertyType) = ($"(({type.FullName})owner)", property.PropertyType);
+            var read = $"value.Set<{propertyType}>({GetDynamicCast(property)}{owner}.{name});";
+            var access = property.IsReadOnly
+                ? $"static (owner, value, isWrite) => {read.TrimEnd(';')}"
+                : $"static (owner, value, isWrite) => {{ if (isWrite) {owner}.{name} = value.Get<{propertyType}>(); else {read} }}";
             var isInRecord = type.IsRecord ? " { IsInRecord = true }" : property.Kind != 0 ? $" {{ Kind = {property.Kind} }}" : "";
-            writer.Line($"public static readonly {Library}.BindableProperty<{property.PropertyType}> {name} = new(\"{property.Name}\", {i % PropertiesOfStorage}, {GetStorage(i)}, static owner => (({type.FullName})owner).{name}, {setter}, isCorrected: {(property.IsCorrected ? "true" : "false")}){isInRecord};");
+            writer.Line($"public static readonly {Library}.BindableProperty<{property.PropertyType}> {name} = new(\"{property.Name}\", {i % PropertiesOfStorage}, {GetStorage(i)}, {access}, isReadOnly: {(property.IsReadOnly ? "true" : "false")}, isCorrected: {(property.IsCorrected ? "true" : "false")}){isInRecord};");
         }
 
         writer.Close();
     }
+
+    // An argument of the type dynamic would make a call at run time out of a normal one, which NativeAOT does not have.
+    private static string GetDynamicCast(BindablePropertyModel property) => property.PropertyType is "dynamic" or "dynamic?" ? "(object?)" : "";
 
     private static string GetStorage(int index) => index < PropertiesOfStorage ? Names.Storage : $"{Names.Storage}{index / PropertiesOfStorage + 1}";
 

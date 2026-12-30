@@ -386,7 +386,7 @@ public sealed class AsyncState<T> : IDisposable
 
         internal override BindingAccessor GetAccessor() => Accessor.Instance;
 
-        private sealed class Accessor() : BindingAccessor<TValue>(nameof(Value), isReadOnly: true, isCorrected: false)
+        private sealed class Accessor() : BindingAccessor<TValue>(isReadOnly: true, isCorrected: false)
         {
             public static readonly Accessor Instance = new();
 

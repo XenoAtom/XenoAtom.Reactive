@@ -260,7 +260,7 @@ public sealed class LiveState<T> : ReactiveValue
         NotifyChanged(context);
     }
 
-    private sealed class Accessor() : BindingAccessor<T>(nameof(Value), isReadOnly: true, isCorrected: false)
+    private sealed class Accessor() : BindingAccessor<T>(isReadOnly: true, isCorrected: false)
     {
         public static readonly Accessor Instance = new();
 

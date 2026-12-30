@@ -87,6 +87,10 @@ public abstract class ReactiveValue : DispatcherObject
         }
     }
 
+    /// <summary>Does the same for a read that does not need to be fast. It is not inlined into the generic types.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private protected void TrackRead() => TrackRead(ReactiveContext.Current);
+
     /// <summary>Checks that the running run, if any, can write this value.</summary>
     /// <exception cref="InvalidOperationException">The run only reads, or has read the value before.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

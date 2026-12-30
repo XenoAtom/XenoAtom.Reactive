@@ -2,25 +2,40 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Reactive;
 
 /// <summary>
 /// One property of one object.
 /// </summary>
-/// <param name="owner">The object that has the property.</param>
-/// <param name="accessor">What reads and writes the property.</param>
-/// <exception cref="ArgumentNullException">An argument is <see langword="null"/>. The empty binding is the default of this type.</exception>
-public readonly struct Binding(object owner, BindingAccessor accessor) : IEquatable<Binding>
+public readonly struct Binding : IEquatable<Binding>
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Binding"/> struct.
+    /// </summary>
+    /// <param name="owner">The object that has the property.</param>
+    /// <param name="accessor">What reads and writes the property.</param>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>. The empty binding is the default of this type.</exception>
+    public Binding(object owner, BindingAccessor accessor)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(accessor);
+        Owner = owner;
+        Accessor = accessor;
+    }
+
     /// <summary>
     /// Gets the object that has the property. It is <see langword="null"/> in an empty binding.
     /// </summary>
-    public object Owner { get; } = owner ?? throw new ArgumentNullException(nameof(owner));
+    public object Owner { get; private init; }
 
     /// <summary>
     /// Gets what reads and writes the property. It is <see langword="null"/> in an empty binding.
     /// </summary>
-    public BindingAccessor Accessor { get; } = accessor ?? throw new ArgumentNullException(nameof(accessor));
+    public BindingAccessor Accessor { get; private init; }
 
     /// <summary>
     /// Gets a value indicating whether this is no property of any object.
@@ -39,7 +54,7 @@ public readonly struct Binding(object owner, BindingAccessor accessor) : IEquata
 
     /// <inheritdoc/>
     public override int GetHashCode()
-        => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Owner), System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Accessor));
+        => HashCode.Combine(RuntimeHelpers.GetHashCode(Owner), RuntimeHelpers.GetHashCode(Accessor));
 
     /// <summary>
     /// Describes the property, such as <c>Service.Memory</c>.
@@ -58,6 +73,45 @@ public readonly struct Binding(object owner, BindingAccessor accessor) : IEquata
     /// <param name="right">The second one.</param>
     /// <returns><see langword="true"/> when they are not equal.</returns>
     public static bool operator !=(Binding left, Binding right) => !left.Equals(right);
+
+    /// <summary>Creates a binding of two values that were checked before. Both are <see langword="null"/> for an empty one.</summary>
+    internal static Binding Create(object owner, BindingAccessor accessor) => new() { Owner = owner, Accessor = accessor };
+
+    /// <summary>Gets the accessor with the type of the property, which the caller knows. Without a cast, which has code for each type.</summary>
+    internal BindingAccessor<T> GetAccessor<T>()
+    {
+        Debug.Assert(Accessor is BindingAccessor<T>);
+        return Unsafe.As<BindingAccessor<T>>(Accessor);
+    }
+
+    /// <summary>Checks that this is a property that can follow another value.</summary>
+    /// <exception cref="InvalidOperationException">The binding is empty, or the property cannot follow another value.</exception>
+    internal void VerifyCanFollow()
+    {
+        if (IsEmpty)
+        {
+            ThrowEmpty();
+        }
+
+        if (Accessor.IsReadOnly || !Accessor.IsProperty)
+        {
+            throw new InvalidOperationException($"{this} cannot follow another value. Only a [Bindable] property with a setter can.");
+        }
+
+        if (Accessor.IsInRecord)
+        {
+            throw new InvalidOperationException(
+                $"{this} cannot follow another value, because it is a property of a record. A copy of the record and == would not see this value.");
+        }
+    }
+
+    /// <summary>Tells that an argument is an empty binding.</summary>
+    [DoesNotReturn]
+    internal static void ThrowEmpty(string argument) => throw new ArgumentException("The binding is empty.", argument);
+
+    /// <summary>Tells that there is nothing to read or to write.</summary>
+    [DoesNotReturn]
+    internal static void ThrowEmpty() => throw new InvalidOperationException("The binding is empty.");
 }
 
 /// <summary>
@@ -94,7 +148,7 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// Gets a value indicating whether the property follows another one, see <see cref="BindTo"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">The binding is empty, or the object belongs to another thread.</exception>
-    public bool IsBound => GetAccessor().Property?.IsBound(Owner) ?? false;
+    public bool IsBound => GetAccessor().IsBound(Owner);
 
     /// <summary>
     /// Gets the value of the property. The current run depends on it.
@@ -110,10 +164,9 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// <exception cref="InvalidOperationException">The binding is empty, or the object belongs to another thread.</exception>
     public T Peek()
     {
-        using (Run.Untracked())
-        {
-            return GetValue();
-        }
+        T value = default!;
+        GetAccessor().Peek(Owner, BindableSlot.Of(ref value));
+        return value;
     }
 
     /// <summary>
@@ -140,7 +193,13 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// The property cannot be bound, because it is read-only, in a record, or not a <see cref="BindableAttribute"/> property, the source
     /// follows this property itself, the object belongs to another thread, or the current run cannot write the property.
     /// </exception>
-    public void BindTo(Source<T> source) => GetProperty().Bind(Owner, source);
+    public void BindTo(Source<T> source)
+    {
+        Binding property = this;
+        property.VerifyCanFollow();
+        var value = source.Constant;
+        property.Accessor.Bind(Owner, source.Binding, BindableSlot.Of(ref value));
+    }
 
     /// <summary>
     /// Ends the following of a source. The property keeps the last value. Nothing happens when it follows none.
@@ -148,7 +207,16 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// <exception cref="InvalidOperationException">
     /// The property cannot be bound, the object belongs to another thread, or the current run cannot write the property.
     /// </exception>
-    public void Unbind() => GetProperty().Unbind(Owner);
+    public void Unbind()
+    {
+        Binding property = this;
+        property.VerifyCanFollow();
+        if (property.Accessor.IsBound(Owner))
+        {
+            var value = Peek();
+            property.Accessor.SetOwnValue(Owner, BindableSlot.Of(ref value));
+        }
+    }
 
     /// <inheritdoc cref="Binding.Equals(Binding)"/>
     public bool Equals(Binding<T> other) => ((Binding)this).Equals(other);
@@ -166,7 +234,7 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// Converts to a binding without the type of the property.
     /// </summary>
     /// <param name="binding">The binding.</param>
-    public static implicit operator Binding(Binding<T> binding) => binding.IsEmpty ? default : new(binding.Owner, binding.Accessor);
+    public static implicit operator Binding(Binding<T> binding) => Binding.Create(binding.Owner, binding.Accessor);
 
     /// <inheritdoc cref="Binding.op_Equality"/>
     public static bool operator ==(Binding<T> left, Binding<T> right) => left.Equals(right);
@@ -174,24 +242,13 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// <inheritdoc cref="Binding.op_Inequality"/>
     public static bool operator !=(Binding<T> left, Binding<T> right) => !left.Equals(right);
 
-    private BindingAccessor<T> GetAccessor() => Accessor ?? throw new InvalidOperationException("The binding is empty.");
-
-    /// <summary>Gets the accessor of a property that can follow another value.</summary>
-    /// <exception cref="InvalidOperationException">The binding is empty, or the property cannot follow another value.</exception>
-    internal BindableProperty<T> GetProperty()
+    private BindingAccessor<T> GetAccessor()
     {
-        var accessor = GetAccessor();
-        if (accessor.IsReadOnly || accessor.Property is not { } property)
+        if (Accessor is null)
         {
-            throw new InvalidOperationException($"{this} cannot follow another value. Only a [Bindable] property with a setter can.");
+            Binding.ThrowEmpty();
         }
 
-        if (property.IsInRecord)
-        {
-            throw new InvalidOperationException(
-                $"{this} cannot follow another value, because it is a property of a record. A copy of the record and == would not see this value.");
-        }
-
-        return property;
+        return Accessor;
     }
 }

@@ -1,0 +1,40 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Reactive;
+
+/// <summary>
+/// For generated code: where the value of a property is read from or written to. It does not know the type of the value, so that the code of the library
+/// is not compiled again for each type.
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public readonly ref struct BindableSlot
+{
+    private readonly ref byte _value;
+
+    private BindableSlot(ref byte value) => _value = ref value;
+
+    /// <summary>
+    /// Gets the value.
+    /// </summary>
+    /// <typeparam name="T">The type of the property. Nothing checks it.</typeparam>
+    /// <returns>The value.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public T Get<T>() => Unsafe.As<byte, T>(ref _value);
+
+    /// <summary>
+    /// Sets the value.
+    /// </summary>
+    /// <typeparam name="T">The type of the property. Nothing checks it.</typeparam>
+    /// <param name="value">The value.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Set<T>(T value) => Unsafe.As<byte, T>(ref _value) = value;
+
+    /// <summary>Gets the slot of a variable.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static BindableSlot Of<T>(ref T value) => new(ref Unsafe.As<T, byte>(ref value));
+}

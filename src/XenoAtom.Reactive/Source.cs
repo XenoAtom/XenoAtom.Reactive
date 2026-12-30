@@ -33,7 +33,7 @@ public readonly struct Source<T>
     {
         if (binding.IsEmpty)
         {
-            throw new ArgumentException("The binding is empty.", nameof(binding));
+            Reactive.Binding.ThrowEmpty(nameof(binding));
         }
 
         _value = default!;
@@ -44,6 +44,9 @@ public readonly struct Source<T>
     /// Gets the property to follow. It is empty for a value that stays.
     /// </summary>
     public Binding<T> Binding { get; }
+
+    /// <summary>Gets the value that stays. It is the default of the type when there is a property to follow.</summary>
+    internal T Constant => _value;
 
     /// <summary>
     /// Gets a value indicating whether the value stays.

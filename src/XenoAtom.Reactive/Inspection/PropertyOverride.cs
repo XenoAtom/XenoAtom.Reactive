@@ -48,10 +48,10 @@ public abstract class PropertyOverride : ReactiveValue
 internal sealed class PropertyOverride<T> : PropertyOverride
 {
     private readonly Binding<T> _property;
-    private readonly Binding<T> _source;
+    private readonly Binding _source;
     private T _value;
 
-    private PropertyOverride(Binding<T> property, Binding<T> source, T value)
+    private PropertyOverride(Binding<T> property, Binding source, T value)
     {
         _property = property;
         _source = source;
@@ -62,17 +62,18 @@ internal sealed class PropertyOverride<T> : PropertyOverride
 
     public override Binding Source => _source;
 
-    public override bool IsActive => ReferenceEquals(_property.GetProperty().GetSource(_property.Owner).Owner, this);
+    public override bool IsActive => ReferenceEquals(_property.Accessor.GetBoundSource(_property.Owner).Owner, this);
 
     internal override string Description => $"Override of {_property}";
 
     // The object of a property with a Kind notifies its runs, which can write the property after they have read it. A tool must not turn this into an error.
-    private bool IsCorrected => _property.Accessor.IsCorrected || _property.GetProperty().Kind != 0;
+    private bool IsCorrected => _property.Accessor.IsCorrected || _property.Accessor.Kind != 0;
 
     public static PropertyOverride<T> Create(Binding<T> property, T value)
     {
-        var target = property.GetProperty();
-        var previous = target.GetSource(property.Owner);
+        ((Binding)property).VerifyCanFollow();
+        BindingAccessor target = property.Accessor;
+        var previous = target.GetBoundSource(property.Owner);
         var source = previous.Owner is PropertyOverride<T> other && other._property == property ? other._source : previous;
         PropertyOverride<T> created;
         using (ReactiveContext.Current.LeaveRuns())
@@ -83,7 +84,7 @@ internal sealed class PropertyOverride<T> : PropertyOverride
 
         try
         {
-            target.Bind(property.Owner, new Binding<T>(created, created.IsCorrected ? Accessor.Corrected : Accessor.Default));
+            target.Bind(property.Owner, new Binding(created, created.GetAccessor()), value: default);
         }
         catch when (created.IsActive)
         {
@@ -102,14 +103,14 @@ internal sealed class PropertyOverride<T> : PropertyOverride
             return false;
         }
 
-        var target = _property.GetProperty();
+        BindingAccessor target = _property.Accessor;
         if (_source.IsEmpty)
         {
             target.SetSource(_property.Owner, default);
         }
         else
         {
-            target.Bind(_property.Owner, _source);
+            target.Bind(_property.Owner, _source, value: default);
         }
 
         return true;
@@ -138,7 +139,7 @@ internal sealed class PropertyOverride<T> : PropertyOverride
         }
     }
 
-    private sealed class Accessor(bool isCorrected) : BindingAccessor<T>("Value", isReadOnly: false, isCorrected)
+    private sealed class Accessor(bool isCorrected) : BindingAccessor<T>(isReadOnly: false, isCorrected)
     {
         public static readonly Accessor Default = new(isCorrected: false);
         public static readonly Accessor Corrected = new(isCorrected: true);

@@ -16,7 +16,7 @@ public sealed partial class RunNotifierTests
         var box = new Box { Width = 1 };
         var layout = box.Layout = new LayoutRun(box);
         layout.Update();
-        Assert.IsFalse(box.Bind.Width.GetProperty().HasTable(box), "Nobody has to remember the read.");
+        Assert.IsFalse(box.Bind.Width.Accessor.HasTable(box), "Nobody has to remember the read.");
         Assert.IsEmpty(ReactiveInspector.GetReads(layout));
 
         box.Width = 2;
@@ -145,7 +145,7 @@ public sealed partial class RunNotifierTests
         box.Layout.Update();
         Assert.AreEqual(1, box.Layout.Seen);
         Assert.AreSame(loop.Dispatcher, box.Dispatcher);
-        Assert.IsFalse(box.Bind.Width.GetProperty().HasTable(box));
+        Assert.IsFalse(box.Bind.Width.Accessor.HasTable(box));
         TestLoop.OnOtherThread(() =>
         {
             Assert.Contains("another thread", Assert.ThrowsExactly<InvalidOperationException>(() => box.Width = 2).Message);

@@ -107,7 +107,7 @@ public sealed class BindableGeneratorTests
                 {
                     private static readonly global::XenoAtom.Reactive.BindableStorageGetter __bindables = static owner => ref ((global::C)owner).__bindables;
 
-                    public static readonly global::XenoAtom.Reactive.BindableProperty<int> @X = new("X", 0, __bindables, static owner => ((global::C)owner).@X, static (owner, value) => ((global::C)owner).@X = value, isCorrected: false);
+                    public static readonly global::XenoAtom.Reactive.BindableProperty<int> @X = new("X", 0, __bindables, static (owner, value, isWrite) => { if (isWrite) ((global::C)owner).@X = value.Get<int>(); else value.Set<int>(((global::C)owner).@X); }, isReadOnly: false, isCorrected: false);
                 }
             }
 

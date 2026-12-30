@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Reactive;
 
 /// <summary>
@@ -47,20 +49,7 @@ public sealed class State<T> : ReactiveValue
             TrackRead(ReactiveContext.Current);
             return _value;
         }
-        set
-        {
-            var context = ReactiveContext.Current;
-            VerifyAccess(context);
-            if (EqualityComparer<T>.Default.Equals(_value, value))
-            {
-                return;
-            }
-
-            VerifyWrite(context, IsCorrected);
-            TellBeforeChange(context);
-            _value = value;
-            NotifyChanged(context);
-        }
+        set => Set(ReactiveContext.Current, value);
     }
 
     /// <summary>
@@ -96,18 +85,61 @@ public sealed class State<T> : ReactiveValue
     /// Gets the text of the value. A run that calls it depends on the value.
     /// </summary>
     /// <returns>The text.</returns>
-    public override string? ToString() => Value?.ToString();
+    public override string? ToString()
+    {
+        TrackRead();
+        return _value?.ToString();
+    }
 
     internal override BindingAccessor GetAccessor() => ((Binding<T>)this).Accessor;
 
-    private sealed class Accessor(bool isCorrected) : BindingAccessor<T>(nameof(Value), isReadOnly: false, isCorrected)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Set(ReactiveContext context, T value)
+    {
+        VerifyAccess(context);
+        if (EqualityComparer<T>.Default.Equals(_value, value))
+        {
+            return;
+        }
+
+        VerifyWrite(context, IsCorrected);
+        TellBeforeChange(context);
+        _value = value;
+        NotifyChanged(context);
+    }
+
+    // For the accessor. NativeAOT shares them between types of the same size, but not the methods of the accessor, which contain a cast.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private T Read(ReactiveContext context)
+    {
+        TrackRead(context);
+        return _value;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Write(ReactiveContext context, T value) => Set(context, value);
+
+    private sealed class Accessor(bool isCorrected) : BindingAccessor<T>(isReadOnly: false, isCorrected)
     {
         public static readonly Accessor Default = new(isCorrected: false);
         public static readonly Accessor Corrected = new(isCorrected: true);
 
-        public override T GetValue(object owner) => ((State<T>)owner).Value;
+        public override T GetValue(object owner) => ((State<T>)owner).Read(ReactiveContext.Current);
 
-        public override void SetValue(object owner, T value) => ((State<T>)owner).Value = value;
+        public override void SetValue(object owner, T value) => ((State<T>)owner).Write(ReactiveContext.Current, value);
+
+        private protected override void AccessOther(ReactiveContext context, object owner, BindableSlot value, bool isWrite)
+        {
+            var state = (State<T>)owner;
+            if (isWrite)
+            {
+                state.Write(context, value.Get<T>());
+            }
+            else
+            {
+                value.Set(state.Read(context));
+            }
+        }
 
         internal override bool TryLook(object owner, out T value)
         {
