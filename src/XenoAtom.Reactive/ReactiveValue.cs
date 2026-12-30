@@ -93,6 +93,16 @@ public abstract class ReactiveValue : DispatcherObject
     private protected void VerifyWrite(ReactiveContext context, bool isCorrected)
         => context.Running?.VerifyWrite(context, this, id: 0, isCorrected, this, property: null);
 
+    /// <summary>Tells the listener of the thread, if there is one, that the value is about to change.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private protected void TellBeforeChange(ReactiveContext context)
+    {
+        if (ChangeListener.IsAnyStarted)
+        {
+            ChangeListener.Writing(context, this, id: 0);
+        }
+    }
+
     /// <summary>Marks what has read this value, after it was changed.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private protected void NotifyChanged(ReactiveContext context)

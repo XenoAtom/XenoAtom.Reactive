@@ -80,6 +80,44 @@ public static class ReactiveInspector
     }
 
     /// <summary>
+    /// Gets a value of any type as it is now. Nothing is computed, loaded or received for it, and no run depends on it.
+    /// </summary>
+    /// <param name="property">The property or the value.</param>
+    /// <param name="value">
+    /// The value. A property has the one of its source, and a <see cref="BindableList{T}"/> is its own value. The one of a <see cref="Computed{T}"/> is from
+    /// the last time when its function ran, and can be out of date.
+    /// </param>
+    /// <returns><see langword="false"/> for a <see cref="Computed{T}"/> without a value: nobody has read it yet, or its function has thrown.</returns>
+    /// <remarks>A value type is boxed. Only for a <see cref="bool"/> this allocates nothing.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="property"/> is empty.</exception>
+    /// <exception cref="InvalidOperationException">The object belongs to another thread.</exception>
+    public static bool TryGetValue(Binding property, out object? value)
+    {
+        if (property.IsEmpty)
+        {
+            throw new ArgumentException("The binding is empty.", nameof(property));
+        }
+
+        (property.Owner as DispatcherObject)?.VerifyAccess();
+        using (ReactiveContext.Current.LeaveRuns())
+        {
+            return property.Accessor.TryLookAsObject(property.Owner, out value);
+        }
+    }
+
+    /// <summary>
+    /// Gets the function of a <see cref="Computed{T}"/>, for example to show where it is in the code.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The function, or <see langword="null"/> for a value that has none.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
+    public static Delegate? GetFunction(ReactiveValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return value.Computation?.Compute;
+    }
+
+    /// <summary>
     /// Gives a property another value for a while, whatever it follows. <see cref="PropertyOverride.Restore"/> gives the source back.
     /// </summary>
     /// <typeparam name="T">The type of the property.</typeparam>

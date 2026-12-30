@@ -255,6 +255,7 @@ public sealed class LiveState<T> : ReactiveValue
 
     private void Change(ReactiveContext context, T value)
     {
+        TellBeforeChange(context);
         _value = value;
         NotifyChanged(context);
     }
@@ -264,6 +265,12 @@ public sealed class LiveState<T> : ReactiveValue
         public static readonly Accessor Instance = new();
 
         public override T GetValue(object owner) => ((LiveState<T>)owner).Value;
+
+        internal override bool TryLook(object owner, out T value)
+        {
+            value = ((LiveState<T>)owner)._value;
+            return true;
+        }
 
         public override void SetValue(object owner, T value) => throw CreateReadOnlyException(owner);
     }

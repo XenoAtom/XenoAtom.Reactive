@@ -365,6 +365,7 @@ public sealed class AsyncState<T> : IDisposable
         {
             if (!AreEqual(_value, value))
             {
+                TellBeforeChange(context);
                 _value = value;
                 NotifyChanged(context);
             }
@@ -390,6 +391,12 @@ public sealed class AsyncState<T> : IDisposable
             public static readonly Accessor Instance = new();
 
             public override TValue GetValue(object owner) => ((Part<TValue>)owner).Read(ReactiveContext.Current);
+
+            internal override bool TryLook(object owner, out TValue value)
+            {
+                value = ((Part<TValue>)owner)._value;
+                return true;
+            }
 
             public override void SetValue(object owner, TValue value) => throw CreateReadOnlyException(owner);
         }

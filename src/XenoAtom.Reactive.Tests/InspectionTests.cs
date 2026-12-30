@@ -576,6 +576,133 @@ public sealed class InspectionTests
     }
 
     [TestMethod]
+    public void Listener_SeesTheValueBeforeAndAfterAWrite()
+    {
+        var state = new State<int>(1);
+        var other = new State<double>(7);
+        var live = new LiveState<string>("a");
+        var slider = new Slider { Value = 2 };
+        var run = new TestRun(() => _ = (state.Value, live.Value, slider.Value));
+        run.Update();
+        var log = new ValueListener();
+        log.Start();
+        try
+        {
+            state.Value = 2;
+            state.Value = 2;
+            live.Set("b");
+            _ = live.Value;
+            slider.Value = 3;
+            slider.Bind.Value.BindTo(other);
+            slider.Value = 8;
+            slider.Bind.Value.Unbind();
+            slider.Bind.Value.BindTo(other);
+            slider.Bind.Value.BindTo(9.0);
+            var change = ReactiveInspector.Override(slider.Bind.Value, 10);
+            slider.Value = 11;
+            change.Restore();
+        }
+        finally
+        {
+            log.Stop();
+        }
+
+        Assert.AreSequenceEqual(
+            [
+                "State<Int32>.Value: 1 -> 2",
+                "LiveState<String>.Value: a -> b",
+                "Slider.Value: 2 -> 3",
+                "Slider.Value: 3 -> 7",
+                "State<Double>.Value: 7 -> 8",
+                "Slider.Value: 8 -> 8",
+                "Slider.Value: 8 -> 8",
+                "Slider.Value: 8 -> 9",
+                "Slider.Value: 9 -> 10",
+                "Override of Slider.Value.Value: 10 -> 11",
+                "Slider.Value: 11 -> 9",
+            ],
+            log.Lines);
+    }
+
+    [TestMethod]
+    public void Listener_IsNotToldBeforeAWriteThatFails()
+    {
+        var state = new State<int>(1);
+        var run = new TestRun(() =>
+        {
+            _ = state.Value;
+            state.Value++;
+        });
+        var log = new ValueListener();
+        log.Start();
+        try
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(() => run.Update());
+        }
+        finally
+        {
+            log.Stop();
+        }
+
+        Assert.IsEmpty(log.Lines);
+    }
+
+    [TestMethod]
+    public void TryGetValue_ChangesNothing()
+    {
+        var calls = 0;
+        var state = new State<int>(1);
+        var computed = new Computed<int>(() =>
+        {
+            calls++;
+            return state.Value < 0 ? throw new NotSupportedException() : state.Value * 2;
+        });
+        Assert.IsFalse(ReactiveInspector.TryGetValue((Binding<int>)computed, out var value));
+        Assert.IsNull(value);
+        Assert.AreEqual(0, calls);
+        _ = computed.Value;
+        state.Value = 5;
+        Assert.IsTrue(ReactiveInspector.TryGetValue((Binding<int>)computed, out value));
+        Assert.AreEqual(2, value, "It is the value of the last time.");
+        Assert.AreEqual(1, calls);
+        state.Value = -1;
+        Assert.ThrowsExactly<NotSupportedException>(() => computed.Value);
+        Assert.IsFalse(ReactiveInspector.TryGetValue((Binding<int>)computed, out _));
+
+        var slider = new Slider { Value = 3 };
+        slider.Bind.Value.BindTo(new State<double>(4));
+        var list = new BindableList<int> { 1 };
+        var live = new LiveState<int>(1);
+        live.Set(2);
+        var run = new TestRun(() =>
+        {
+            Assert.IsTrue(ReactiveInspector.TryGetValue(slider.Bind.Value, out var number));
+            Assert.AreEqual(4.0, number);
+            Assert.IsTrue(ReactiveInspector.TryGetValue((Binding<int>)state, out number));
+            Assert.AreEqual(-1, number);
+        });
+        run.Update();
+        Assert.IsEmpty(ReactiveInspector.GetReads(run));
+        Assert.IsTrue(ReactiveInspector.TryGetValue(((Source<int>)live).Binding, out value));
+        Assert.AreEqual(1, value, "It has not taken the new one.");
+        Assert.ThrowsExactly<ArgumentException>(() => ReactiveInspector.TryGetValue(default, out _));
+        var isOn = new State<bool>(true);
+        ReactiveInspector.TryGetValue((Binding<bool>)isOn, out var first);
+        ReactiveInspector.TryGetValue((Binding<bool>)isOn, out var second);
+        Assert.AreSame(first, second);
+        Assert.IsNotNull(list);
+    }
+
+    [TestMethod]
+    public void GetFunction_GivesTheOneOfAComputedValue()
+    {
+        Func<int> function = static () => 1;
+        Assert.AreSame(function, ReactiveInspector.GetFunction(new Computed<int>(function)));
+        Assert.IsNull(ReactiveInspector.GetFunction(new State<int>(1)));
+        Assert.ThrowsExactly<ArgumentNullException>(() => ReactiveInspector.GetFunction(null!));
+    }
+
+    [TestMethod]
     public void Listener_IsOneForEachThread()
     {
         var (first, second) = (new LogListener(), new LogListener());
@@ -606,6 +733,28 @@ public sealed class InspectionTests
         Assert.HasCount(1, second.Lines);
         second.Start();
         second.Stop();
+    }
+
+    /// <summary>Writes each change with the old and the new value.</summary>
+    private sealed class ValueListener : ChangeListener
+    {
+        private object? _old;
+
+        public List<string> Lines { get; } = [];
+
+        protected override void OnWriting(Binding value, Run? writer) => ReactiveInspector.TryGetValue(value, out _old);
+
+        protected override void OnWritten(Binding value, Run? writer)
+        {
+            ReactiveInspector.TryGetValue(value, out var now);
+            var name = value.Owner is ReactiveValue ? $"{value}.{value.Accessor.Name}" : $"{value}";
+            Lines.Add(FormattableString.Invariant($"{name}: {_old} -> {now}"));
+            _old = "?";
+        }
+
+        protected override void OnWoken(Run run, in RunInvalidation reason)
+        {
+        }
     }
 
     private sealed class LogListener : ChangeListener

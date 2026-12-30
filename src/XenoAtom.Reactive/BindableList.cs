@@ -625,5 +625,11 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     private sealed class ItemsAccessor() : BindingAccessor("Items", isReadOnly: false, isCorrected: false)
     {
         public static readonly ItemsAccessor Instance = new();
+
+        internal override bool TryLookAsObject(object owner, out object? value)
+        {
+            value = owner;
+            return true;
+        }
     }
 }

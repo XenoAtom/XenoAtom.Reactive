@@ -141,6 +141,10 @@ public sealed class Computed<T> : ReactiveValue
     {
         private bool _hasRun;
 
+        public bool HasValue => _hasRun && !IsBusy && owner._exception is null;
+
+        public override Delegate Compute => compute;
+
         protected override ReactiveValue Value => owner;
 
         public override string ToString()
@@ -179,6 +183,13 @@ public sealed class Computed<T> : ReactiveValue
 
         public override T GetValue(object owner) => ((Computed<T>)owner).Value;
 
+        internal override bool TryLook(object owner, out T value)
+        {
+            var computed = (Computed<T>)owner;
+            value = computed._value;
+            return computed._function.HasValue;
+        }
+
         public override void SetValue(object owner, T value) => throw CreateReadOnlyException(owner);
     }
 }
@@ -192,6 +203,9 @@ internal abstract class ComputedRun() : Run(isConnected: false)
     public sealed override bool IsPure => true;
 
     /// <summary>Gets the value that this run computes.</summary>
+    /// <summary>Gets the function that computes the value.</summary>
+    public abstract Delegate Compute { get; }
+
     protected abstract ReactiveValue Value { get; }
 
     public void Connect(bool isConnected) => SetConnected(isConnected);

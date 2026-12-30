@@ -310,6 +310,9 @@ public struct BindableStorage : IEquatable<BindableStorage>
         table.SetBoundSource(id, source);
     }
 
+    /// <summary>Tells the listener of the thread that a property is about to change, unless it has no entry.</summary>
+    internal readonly void TellBeforeChange(object owner, int id) => GetTable(owner)?.TellBeforeChange(ReactiveContext.Current, id);
+
     /// <summary>Marks what has read a property that has an entry.</summary>
     internal readonly void NotifyChanged(object owner, int id) => GetTable(owner)!.NotifyChanged(ReactiveContext.Current, id);
 
@@ -356,11 +359,15 @@ public struct BindableStorage : IEquatable<BindableStorage>
         }
 
         context.Running?.VerifyWrite(context, source: null, id, isCorrected: false, owner, name);
-        field = value;
         if (table is not null && table.HasEntry(id))
         {
+            table.TellBeforeChange(context, id);
+            field = value;
             table.NotifyChanged(context, id);
+            return;
         }
+
+        field = value;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -390,6 +397,11 @@ public struct BindableStorage : IEquatable<BindableStorage>
         {
             // Nobody has read a copy, and most often it is the run that has made it.
             context.Running?.VerifyWrite(context, table, id, hasEntry && table.GetAccessor(id).IsCorrected, owner, name);
+        }
+
+        if (hasEntry)
+        {
+            table.TellBeforeChange(context, id);
         }
 
         field = value;
