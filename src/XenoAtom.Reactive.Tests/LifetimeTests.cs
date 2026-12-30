@@ -149,7 +149,7 @@ public sealed class LifetimeTests
         // In any order.
         new Random(1).Shuffle(runs);
         Array.ForEach(runs[1..], static run => run.Dispose());
-        Assert.IsLessThanOrEqualTo(16, ((ReaderList)state.Entry.Readers!).Capacity);
+        Assert.IsLessThanOrEqualTo(2 + 16, ((ReaderList)state.Entry.Readers!).Capacity);
         state.Value++;
         Assert.IsTrue(runs[0].IsInvalid);
         runs[0].Dispose();

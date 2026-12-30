@@ -54,7 +54,7 @@ Each access by index looks which run reads. A `foreach` does this once, so prefe
 | `LiveState<int>` | 128 |
 | A run | 80, and 16 for each value that it reads |
 
-The 8 bytes are for up to 64 properties of one class. Each class of a hierarchy that declares bindable properties has its own. A value with several readers has a list of them with 16 bytes for each.
+The 8 bytes are for up to 64 properties of one class. Each class of a hierarchy that declares bindable properties has its own. A value with two readers has a list of them with 64 bytes. With more, it is an array with 16 bytes for each.
 
 ## How it was measured
 

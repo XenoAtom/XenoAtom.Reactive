@@ -144,37 +144,40 @@ internal struct SourceEntry
     }
 }
 
-/// <summary>The runs that read a value, when there are several.</summary>
+/// <summary>The runs that read a value which has several of them. Two are in the list itself, because most lists have no more.</summary>
 internal sealed class ReaderList
 {
     private const int MinCapacity = 4;
 
-    private Reader[] _items = new Reader[MinCapacity];
+    private TwoReaders _first;
+    private Reader[] _others = [];
 
     public int Count { get; private set; }
 
-    public int Capacity => _items.Length;
+    /// <summary>Gets the number of readers for which there is room.</summary>
+    public int Capacity => TwoReaders.Length + _others.Length;
 
     public int Add(Run run, int linkIndex)
     {
         var index = Count;
-        if (index == _items.Length)
+        if (index == Capacity)
         {
-            Array.Resize(ref _items, index * 2);
+            Array.Resize(ref _others, Math.Max(MinCapacity, _others.Length * 2));
         }
 
-        _items[index] = new Reader(run, linkIndex);
+        Get(index) = new Reader(run, linkIndex);
         Count = index + 1;
         return index;
     }
 
-    public void SetLinkIndex(int index, int linkIndex) => _items[index].LinkIndex = linkIndex;
+    public void SetLinkIndex(int index, int linkIndex) => Get(index).LinkIndex = linkIndex;
 
     /// <summary>Gets a value indicating whether a run has a link before an index.</summary>
     public bool HasLinkBefore(Run run, int linkIndex)
     {
-        foreach (ref readonly var item in _items.AsSpan(0, Count))
+        for (var i = 0; i < Count; i++)
         {
+            ref readonly var item = ref Get(i);
             if (ReferenceEquals(item.Run, run) && item.LinkIndex < linkIndex)
             {
                 return true;
@@ -188,19 +191,19 @@ internal sealed class ReaderList
     {
         // The last one takes the place, and its link has to know.
         var last = --Count;
+        ref var end = ref Get(last);
         if (index != last)
         {
-            ref var moved = ref _items[last];
-            moved.Run.SetReaderIndex(moved.LinkIndex, index);
-            _items[index] = moved;
+            end.Run.SetReaderIndex(end.LinkIndex, index);
+            Get(index) = end;
         }
 
-        _items[last] = default;
+        end = default;
 
         // A model that lives long must not keep the room for all runs that have come and gone.
-        if (_items.Length > MinCapacity * 4 && last < _items.Length / 4)
+        if (_others.Length > MinCapacity * 4 && last < _others.Length / 4)
         {
-            Array.Resize(ref _items, _items.Length / 2);
+            Array.Resize(ref _others, _others.Length / 2);
         }
     }
 
@@ -217,7 +220,7 @@ internal sealed class ReaderList
 
             try
             {
-                _items[i].Run.Mark(source, id, writer);
+                Get(i).Run.Mark(source, id, writer);
             }
             catch (Exception e)
             {
@@ -227,6 +230,25 @@ internal sealed class ReaderList
         }
 
         exception?.Throw();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref Reader Get(int index)
+    {
+        if (index < TwoReaders.Length)
+        {
+            return ref _first[index];
+        }
+
+        return ref _others[index - TwoReaders.Length];
+    }
+
+    [InlineArray(Length)]
+    private struct TwoReaders
+    {
+        public const int Length = 2;
+
+        private Reader _item;
     }
 
     private struct Reader(Run run, int linkIndex)
