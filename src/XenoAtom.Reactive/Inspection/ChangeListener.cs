@@ -85,6 +85,18 @@ public abstract class ChangeListener
     }
 
     /// <summary>
+    /// Called before a value changes, so <see cref="ReactiveInspector.TryGetValue"/> still gives the old one. By default nothing happens.
+    /// </summary>
+    /// <param name="value">The value, as in <see cref="OnWritten"/>.</param>
+    /// <param name="writer">The run that writes it, or <see langword="null"/> outside of runs.</param>
+    /// <remarks>
+    /// <see cref="OnWritten"/> comes next, unless the write fails. A <see cref="BindableList{T}"/> has only <see cref="OnWritten"/>: it stays the same list.
+    /// </remarks>
+    protected virtual void OnWriting(Binding value, Run? writer)
+    {
+    }
+
+    /// <summary>
     /// Called after a value has changed, before the runs that have read it are told.
     /// </summary>
     /// <param name="value">The value: its owner is an object with bindable properties, or a value such as a <see cref="State{T}"/>.</param>
@@ -99,6 +111,34 @@ public abstract class ChangeListener
     /// The value that was written, and the run that has written it. The value is empty after <see cref="Run.Invalidate"/>, which is no write.
     /// </param>
     protected abstract void OnWoken(Run run, in RunInvalidation reason);
+
+    /// <summary>Tells the listener of a thread that a value is about to change, if there is one.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void Writing(ReactiveContext context, DispatcherObject source, int id)
+    {
+        if (context is { Listener: { } listener, IsTelling: false })
+        {
+            if (source is BindableTable { Owner: { } owner } && ReferenceEquals(owner, context.LeavingOwner) && id == context.LeavingId)
+            {
+                // The property leaves its source, and the listener knows the old value already.
+                return;
+            }
+
+            var (value, writer) = (Diagnostics.GetBinding(source, id), context.Running);
+            using (context.LeaveRuns())
+            {
+                context.IsTelling = true;
+                try
+                {
+                    listener.OnWriting(value, writer);
+                }
+                finally
+                {
+                    context.IsTelling = false;
+                }
+            }
+        }
+    }
 
     /// <summary>Tells the listener of a thread about a write, if there is one.</summary>
     internal static void Written(ReactiveContext context, DispatcherObject source, int id)

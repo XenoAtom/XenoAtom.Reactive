@@ -19,6 +19,23 @@ foreach (Binding read in ReactiveInspector.GetReads(run))
 - `GetReads` has the reads of the last run. While the run runs, it has the reads until now.
 - For a `Computed<T>` it has what the function has read when it ran last. It is empty when nobody has read the value yet.
 
+## Which value is it?
+
+A `Binding` has no type, and still its value can be shown:
+
+```csharp
+foreach (Binding read in ReactiveInspector.GetReads(run))
+{
+    if (ReactiveInspector.TryGetValue(read, out object? value))
+    {
+        Console.WriteLine($"{read} = {value}");
+    }
+}
+```
+
+- Nothing is computed for it. A `Computed<T>` has the value from the last time when its function ran, and none before the first time or after an exception. A `LiveState<T>` has the last value that the app has taken.
+- `ReactiveInspector.GetFunction(computed)` gives the function, for example to show where it is in the code.
+
 ## Where does a value come from?
 
 ```csharp
@@ -77,19 +94,28 @@ Derive from `ChangeListener`. It hears the writes on the thread that has started
 ```csharp
 var log = new ChangeLog();
 log.Start();
-service.Memory = 12;    // Service.Memory
+service.Memory = 12;    // Service.Memory: 8 → 12
                         //   MeasureRun
 log.Stop();
 
 public sealed class ChangeLog : ChangeListener
 {
-    protected override void OnWritten(Binding value, Run? writer) => Console.WriteLine(writer is null ? $"{value}" : $"{value}, written by {writer}");
+    private object? _old;
+
+    protected override void OnWriting(Binding value, Run? writer) => ReactiveInspector.TryGetValue(value, out _old);
+
+    protected override void OnWritten(Binding value, Run? writer)
+    {
+        ReactiveInspector.TryGetValue(value, out object? now);
+        Console.WriteLine($"{value}: {_old} → {now}{(writer is null ? "" : $", written by {writer}")}");
+    }
 
     protected override void OnWoken(Run run, in RunInvalidation reason) => Console.WriteLine($"  {run}");
 }
 ```
 
-- `OnWritten` comes first, then `OnWoken` for each run that was valid. `writer` is `null` outside of runs, for example in an event handler.
+- `OnWriting` comes before the change, so `TryGetValue` still gives the old value there. Override it only when you need this. A list has no old value: it stays the same list.
+- `OnWritten` comes after the change, then `OnWoken` for each run that was valid. `writer` is `null` outside of runs, for example in an event handler.
 - `run.Invalidate()` is no write. It is told with `OnWoken` only, and `reason.Source` is empty.
 - A run that waits already is not woken again, so a second write before the next `Update()` has no `OnWoken` for it.
 - Computed values between the write and the run are not told. `GetReads` shows them.

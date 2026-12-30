@@ -76,6 +76,18 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
         _setter(owner, value);
     }
 
+    internal override bool TryLook(object owner, out T value)
+    {
+        var source = GetSource(owner);
+        if (!source.IsEmpty)
+        {
+            return source.Accessor.TryLook(source.Owner, out value);
+        }
+
+        value = _getter(owner);
+        return true;
+    }
+
     /// <summary>Gets a value indicating whether an object has more than its values. Tests use it.</summary>
     internal bool HasTable(object owner) => _storage(owner).HasTable(owner);
 
@@ -111,6 +123,7 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
         if (GetSource(owner) != source.Binding)
         {
             ref var storage = ref _storage(owner);
+            storage.TellBeforeChange(owner, Id);
             storage.SetBoundSource(owner, this, Id, source.Binding);
             storage.NotifyChanged(owner, Id);
         }
@@ -135,8 +148,11 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
             return;
         }
 
+        storage.TellBeforeChange(owner, Id);
         storage.SetBoundSource(owner, this, Id, default);
         var version = storage.GetVersion(owner, Id);
+        var context = ReactiveContext.Current;
+        (context.LeavingOwner, context.LeavingId) = (owner, Id);
         try
         {
             // Before anybody is told: a run that is marked can throw.
@@ -147,6 +163,10 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
             // The property has not got the value, because it cannot be compared with the one of before.
             storage.SetBoundSource(owner, this, Id, source);
             throw;
+        }
+        finally
+        {
+            context.LeavingOwner = null;
         }
 
         // An equal value was not told, but the property has another source.
@@ -161,6 +181,7 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     {
         ref var storage = ref _storage(owner);
         storage.VerifyAccess(owner);
+        storage.TellBeforeChange(owner, Id);
         storage.SetBoundSource(owner, this, Id, source);
         storage.NotifyChanged(owner, Id);
     }

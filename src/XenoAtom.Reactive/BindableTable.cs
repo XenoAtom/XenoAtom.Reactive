@@ -93,6 +93,16 @@ internal sealed class BindableTable : DispatcherObject
         _bound = source.IsEmpty ? bound : [.. bound, new BoundProperty(id, source)];
     }
 
+    /// <summary>Tells the listener of the thread, if there is one, that a property is about to change.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void TellBeforeChange(ReactiveContext context, int id)
+    {
+        if (ChangeListener.IsAnyStarted && HasEntry(id))
+        {
+            ChangeListener.Writing(context, this, id);
+        }
+    }
+
     public void NotifyChanged(ReactiveContext context, int id)
     {
         context.Changes++;

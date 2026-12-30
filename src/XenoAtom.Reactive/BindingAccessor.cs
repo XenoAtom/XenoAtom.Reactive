@@ -9,6 +9,9 @@ namespace XenoAtom.Reactive;
 /// </summary>
 public abstract class BindingAccessor
 {
+    private protected static readonly object s_true = true;
+    private protected static readonly object s_false = false;
+
     private protected BindingAccessor(string name, bool isReadOnly, bool isCorrected)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -34,6 +37,10 @@ public abstract class BindingAccessor
 
     /// <summary>Gets what a property follows. It is empty when it follows nothing.</summary>
     internal virtual Binding GetBoundSource(object owner) => default;
+
+    /// <summary>Gets the value of any type as it is now. Nothing is computed, received or loaded for it.</summary>
+    /// <returns><see langword="false"/> when there is no value yet.</returns>
+    internal abstract bool TryLookAsObject(object owner, out object? value);
 
     /// <summary>
     /// Returns the name of the property.
@@ -80,6 +87,27 @@ public abstract class BindingAccessor<T> : BindingAccessor
 
     /// <summary>Gets the table that holds the binding of a property, or <see langword="null"/> when it cannot be bound.</summary>
     internal virtual BindableProperty<T>? Property => null;
+
+    /// <summary>Gets the value as it is now. Nothing is computed, received or loaded for it.</summary>
+    /// <returns><see langword="false"/> when there is no value yet.</returns>
+    internal virtual bool TryLook(object owner, out T value)
+    {
+        value = GetValue(owner);
+        return true;
+    }
+
+    internal sealed override bool TryLookAsObject(object owner, out object? value)
+    {
+        if (!TryLook(owner, out var typed))
+        {
+            value = null;
+            return false;
+        }
+
+        // The most frequent write of a user interface, such as the one when the pointer comes over a button.
+        value = typed is bool isTrue ? isTrue ? s_true : s_false : typed;
+        return true;
+    }
 
     private protected InvalidOperationException CreateReadOnlyException(object owner)
         => new($"{Diagnostics.Describe(owner, Name)} is read-only.");

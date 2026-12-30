@@ -57,6 +57,7 @@ public sealed class State<T> : ReactiveValue
             }
 
             VerifyWrite(context, IsCorrected);
+            TellBeforeChange(context);
             _value = value;
             NotifyChanged(context);
         }
@@ -107,5 +108,11 @@ public sealed class State<T> : ReactiveValue
         public override T GetValue(object owner) => ((State<T>)owner).Value;
 
         public override void SetValue(object owner, T value) => ((State<T>)owner).Value = value;
+
+        internal override bool TryLook(object owner, out T value)
+        {
+            value = ((State<T>)owner)._value;
+            return true;
+        }
     }
 }

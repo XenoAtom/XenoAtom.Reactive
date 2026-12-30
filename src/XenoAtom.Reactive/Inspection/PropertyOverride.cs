@@ -131,6 +131,7 @@ internal sealed class PropertyOverride<T> : PropertyOverride
         if (!EqualityComparer<T>.Default.Equals(_value, value))
         {
             VerifyWrite(context, IsCorrected);
+            TellBeforeChange(context);
             _value = value;
             NotifyChanged(context);
         }
@@ -144,5 +145,11 @@ internal sealed class PropertyOverride<T> : PropertyOverride
         public override T GetValue(object owner) => ((PropertyOverride<T>)owner).GetValue();
 
         public override void SetValue(object owner, T value) => ((PropertyOverride<T>)owner).SetValue(value);
+
+        internal override bool TryLook(object owner, out T value)
+        {
+            value = ((PropertyOverride<T>)owner)._value;
+            return true;
+        }
     }
 }
