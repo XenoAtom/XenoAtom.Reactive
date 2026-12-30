@@ -5,7 +5,7 @@ project = "XenoAtom.Reactive.slnx"
 user = "XenoAtom"
 repo = "XenoAtom.Reactive"
 [changelog]
-publish = false # The CI is faster without it
+owners = ["xoofx"] # To avoid to be mentioned in the changelog
 [nuget]
 user = "xoofx"
 trusted_publishing = true
