@@ -10,15 +10,16 @@ namespace XenoAtom.Reactive;
 /// <typeparam name="T">The type of the value.</typeparam>
 /// <remarks>
 /// <para>
-/// <see cref="Set"/> keeps the value, and wakes the app only when somebody has read the one before. So 1,000 writes in a second cause
-/// one update for each frame, and the last write before a frame counts.
+/// <see cref="Set"/> keeps the value, and wakes the app only when somebody has read the one before. So many writes cause one update for each turn of
+/// the loop, and the last write before it counts. The host can wait with the update until the next frame of the display, see
+/// <see cref="PostedAction.IsLiveUpdate"/>.
 /// </para>
 /// <para>
 /// The reads belong to the dispatcher that runs on the thread of the first run that reads the value. Until the loop of its host turns,
 /// all reads get the same value. Without a dispatcher nobody can wake the reader: a read gets the last value then.
 /// </para>
 /// </remarks>
-public sealed class LiveState<T> : ReactiveValue
+public sealed class LiveState<T> : ReactiveValue, ILiveValue
 {
     private enum States : byte
     {
@@ -166,7 +167,7 @@ public sealed class LiveState<T> : ReactiveValue
 
         try
         {
-            dispatcher.Host?.TryPost(PostedAction.Create(static state => state.Publish(), this), dispatcher);
+            dispatcher.Host?.TryPost(PostedAction.CreateLiveUpdate(this), dispatcher);
         }
         catch
         {
@@ -198,8 +199,7 @@ public sealed class LiveState<T> : ReactiveValue
         Post(dispatcher);
     }
 
-    /// <summary>In a turn of the loop: takes the last value and marks what has read the one before.</summary>
-    private void Publish()
+    void ILiveValue.Publish()
     {
         var context = ReactiveContext.Current;
         T next;

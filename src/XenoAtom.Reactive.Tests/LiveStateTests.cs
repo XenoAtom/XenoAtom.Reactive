@@ -48,6 +48,84 @@ public sealed class LiveStateTests
     });
 
     [TestMethod]
+    public void AHost_CanKeepTheUpdate_AndTheLastValueCounts()
+    {
+        var loop = new PatientLoop();
+        loop.Start();
+        var level = new LiveState<int>(0);
+        var run = new TestRun(() => _ = level.Value);
+        run.Update();
+        for (var i = 1; i <= 10; i++)
+        {
+            level.Set(i);
+            loop.Turn();
+            Assert.AreEqual(0, level.Value);
+            Assert.IsFalse(run.IsInvalid);
+        }
+
+        // It has posted once, and it posts again only when somebody has read the new value.
+        Assert.AreEqual(1, loop.Kept.Count);
+        Assert.AreEqual(1, loop.Wakes);
+        loop.Kept[0].Invoke();
+        Assert.IsTrue(run.IsInvalid);
+        Assert.AreEqual(10, level.Value);
+        level.Set(11);
+        loop.Turn();
+        Assert.AreEqual(2, loop.Kept.Count);
+
+        // One that has run already does nothing more, and one of a host that has ended neither.
+        loop.Stop();
+        loop.Kept[1].Invoke();
+        Assert.AreEqual(11, level.Value);
+        TestLoop.Run(next =>
+        {
+            level.Set(12);
+            run.Update();
+            level.Set(13);
+            next.Turn();
+            Assert.AreEqual(13, level.Value);
+            loop.Kept[1].Invoke();
+            Assert.AreEqual(13, level.Value);
+        });
+    }
+
+    [TestMethod]
+    public void OnlyTheUpdateOfALiveState_IsOne()
+    {
+        var loop = new PatientLoop();
+        loop.Start();
+        var level = new LiveState<int>(0);
+        var count = 0;
+        loop.Post(() => count++);
+        loop.Post(static state => state.Set(1), level);
+        loop.Dispatcher!.InvokeAsync(() => count++);
+        loop.Dispatcher!.Post(() => count++);
+        loop.Turn();
+        Assert.AreEqual(3, count);
+        Assert.AreEqual(0, loop.Kept.Count);
+        Assert.IsFalse(default(PostedAction).IsLiveUpdate);
+        loop.Stop();
+    }
+
+    /// <summary>A host that keeps the updates of live values.</summary>
+    private sealed class PatientLoop : TestLoop
+    {
+        public List<PostedAction> Kept { get; } = [];
+
+        protected override void Run(PostedAction action)
+        {
+            if (action.IsLiveUpdate)
+            {
+                Kept.Add(action);
+            }
+            else
+            {
+                base.Run(action);
+            }
+        }
+    }
+
+    [TestMethod]
     public void Set_WithoutADispatcher_IsThereAtTheNextRead()
     {
         var level = new LiveState<int>(1);

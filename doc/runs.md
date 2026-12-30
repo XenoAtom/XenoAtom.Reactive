@@ -69,7 +69,7 @@ sealed class MeasureRun(Control control, RunQueue queue) : Run
 - `Order` has the phase of a user interface and the depth in its tree. The library knows no phases.
 - `IsPure` is `true` for a run that only reads, such as rendering. A write in it throws.
 - `Dispose()` ends it: no value knows it any more. A run can dispose itself or another one at any time.
-- `Run.Current` is the run that reads now. In the function of a computed value it is the one of this value, and its `IsNeededBy` tells whether a run needs the value, also behind other computed values. So a clock can leave out what nobody sees.
+- `Run.Current` is the run that reads now. In the function of a computed value it is the one of this value, and its `IsNeededBy` tells whether a run needs the value, also behind other computed values. So a clock can leave out what nobody sees. It asks along each way from the value to a run: a computed value that is reached in many ways is asked once for each of them.
 
 ## What a run has created
 

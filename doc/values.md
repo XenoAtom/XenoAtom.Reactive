@@ -91,7 +91,9 @@ var level = new LiveState<double>(0);
 level.Set(peak);
 ```
 
-`Set` never waits for the app, and wakes it only when somebody has read the value before. So many writes cause one update for each frame, and the last one counts. The value does not change in the middle of a turn of the loop.
+`Set` never waits for the app, and wakes it only when somebody has read the value before. So many writes cause one update for each turn of the loop, and the last one counts. The value does not change in the middle of a turn.
+
+A fast worker can still wake the loop for each write. A host of a user interface [keeps the update until the next frame](dispatcher.md#live-values).
 
 Without a dispatcher nobody can wake the reader. Then the next read of `Value` gets the last value, and marks the runs that have read the one before.
 

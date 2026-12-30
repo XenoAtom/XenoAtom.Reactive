@@ -69,6 +69,27 @@ A dispatcher is there for one run of a host. When the host stops:
 | Other posts | They stay for the next start of the host |
 | The old dispatcher | `Post` throws. It never reaches the next app |
 
+## Live values
+
+A [`LiveState<T>`](values.md#livestate) posts an update when another thread has written it. The loop of a user interface turns much faster than the display shows a frame, so an app can work for pictures that nobody sees. `IsLiveUpdate` tells the host which action is such an update. The host can keep it, and run it with the next frame:
+
+```csharp
+protected override void Run(PostedAction action)
+{
+    if (action.IsLiveUpdate && !_isTimeForAFrame)
+    {
+        _kept.Add(action);
+        return;
+    }
+
+    action.Invoke();
+}
+```
+
+- The value posts nothing more until its update has run, however often it is written. Then the last value counts.
+- Run what was kept before an action that was posted later. This action may expect the new value.
+- An update that is kept when the host stops can be forgotten.
+
 ## Threads
 
 An object is free when it is created. Any thread can use it, one at a time, so a worker can prepare a large list.

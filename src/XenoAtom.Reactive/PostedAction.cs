@@ -52,6 +52,16 @@ public readonly unsafe struct PostedAction
     public object? Context { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the action only brings the last value of a <see cref="LiveState{T}"/>. A host can keep such an action for a short time
+    /// and run it later in one of its turns, for example with the next frame of a display.
+    /// </summary>
+    /// <remarks>
+    /// The state posts nothing more until the action has run, however often another thread writes the value, and the action brings the last one. A read gets the
+    /// value from before until then. So a host that runs actions which were posted later should run this one first: they may expect the new value.
+    /// </remarks>
+    public bool IsLiveUpdate => ReferenceEquals(_action, LiveUpdate.Marker);
+
+    /// <summary>
     /// Runs the action.
     /// </summary>
     public void Invoke()
@@ -67,6 +77,13 @@ public readonly unsafe struct PostedAction
         return new PostedAction(&InvokeWithState, action, state, context: null);
 
         static void InvokeWithState(object action, object? state) => ((Action<TState>)action)((TState)state!);
+    }
+
+    internal static PostedAction CreateLiveUpdate(ILiveValue value)
+    {
+        return new PostedAction(&Publish, LiveUpdate.Marker, value, context: null);
+
+        static void Publish(object action, object? value) => ((ILiveValue)value!).Publish();
     }
 
     internal PostedAction WithContext(object? context) => new(_invoke, _action, _state, context);
@@ -90,6 +107,19 @@ public readonly unsafe struct PostedAction
                 return false;
         }
     }
+}
+
+/// <summary>A value that other threads write.</summary>
+internal interface ILiveValue
+{
+    /// <summary>In a turn of the loop: takes the last value and marks what has read the one before.</summary>
+    void Publish();
+}
+
+/// <summary>Stands in a <see cref="PostedAction"/> for the action that publishes an <see cref="ILiveValue"/>.</summary>
+internal static class LiveUpdate
+{
+    public static readonly object Marker = new();
 }
 
 /// <summary>A function that a caller waits for.</summary>
