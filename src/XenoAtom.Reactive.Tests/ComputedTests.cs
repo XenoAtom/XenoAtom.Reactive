@@ -8,6 +8,18 @@ namespace XenoAtom.Reactive.Tests;
 public sealed class ComputedTests
 {
     [TestMethod]
+    public void Text_IsTheOneOfACopy()
+    {
+        // The method of a struct can change it, which nobody would be told about.
+        var state = new State<Counter>(default);
+        var computed = new Computed<Counter>(() => state.Value);
+        var live = new LiveState<Counter>(default);
+        Assert.AreEqual("1 1 1", $"{state} {computed} {live}");
+        Assert.AreEqual("1 1 1", $"{state} {computed} {live}");
+        Assert.AreEqual(0, state.Value.Count + computed.Value.Count + live.Value.Count);
+    }
+
+    [TestMethod]
     public void Function_RunsWhenItIsReadAndAnInputHasChanged() => WithAndWithoutLoop(static () =>
     {
         var state = new State<int>(1);
@@ -406,5 +418,12 @@ public sealed class ComputedTests
     {
         test();
         TestLoop.Run(_ => test());
+    }
+
+    private struct Counter
+    {
+        public int Count;
+
+        public override string ToString() => $"{++Count}";
     }
 }

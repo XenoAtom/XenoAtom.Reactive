@@ -11,6 +11,10 @@ namespace XenoAtom.Reactive;
 /// For generated code: where the value of a property is read from or written to. It does not know the type of the value, so that the code of the library
 /// is not compiled again for each type.
 /// </summary>
+/// <remarks>
+/// Nothing checks the type, as in <see cref="Unsafe.As{TFrom, TTo}(ref TFrom)"/>. Another one than the type of the property gives wrong values, or damages
+/// the memory. A check would need code for each type again.
+/// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public readonly ref struct BindableSlot
 {
@@ -21,18 +25,18 @@ public readonly ref struct BindableSlot
     /// <summary>
     /// Gets the value.
     /// </summary>
-    /// <typeparam name="T">The type of the property. Nothing checks it.</typeparam>
+    /// <typeparam name="T">The type of the property. Nothing checks it, so write it down also where the compiler finds one.</typeparam>
     /// <returns>The value.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public T Get<T>() => Unsafe.As<byte, T>(ref _value);
+    public T UnsafeGet<T>() => Unsafe.As<byte, T>(ref _value);
 
     /// <summary>
     /// Sets the value.
     /// </summary>
-    /// <typeparam name="T">The type of the property. Nothing checks it.</typeparam>
+    /// <typeparam name="T">The type of the property. Nothing checks it, so write it down also where the compiler finds one.</typeparam>
     /// <param name="value">The value.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Set<T>(T value) => Unsafe.As<byte, T>(ref _value) = value;
+    public void UnsafeSet<T>(T value) => Unsafe.As<byte, T>(ref _value) = value;
 
     /// <summary>Gets the slot of a variable.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -181,7 +181,7 @@ public sealed class Computed<T> : ReactiveValue
                 throw CreateReadOnlyException(owner);
             }
 
-            value.Set(((Computed<T>)owner).Value);
+            value.UnsafeSet<T>(((Computed<T>)owner).Value);
         }
 
         internal override bool TryLook(object owner, out T value)

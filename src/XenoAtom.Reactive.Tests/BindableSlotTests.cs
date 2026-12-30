@@ -64,6 +64,18 @@ public sealed partial class BindableSlotTests
     }
 
     [TestMethod]
+    public void BindingOfAnObjectWithoutTheProperty_Throws()
+    {
+        // The value would have another type, and nothing else checks it.
+        var binding = new Binding<int>(new Box<string>(), new Box<int>().Bind.Value.Accessor);
+        Assert.ThrowsExactly<InvalidCastException>(() => binding.GetValue());
+        Assert.ThrowsExactly<InvalidCastException>(() => binding.Peek());
+        Assert.ThrowsExactly<InvalidCastException>(() => binding.SetValue(1));
+        Assert.ThrowsExactly<InvalidCastException>(() => binding.BindTo(new State<int>(1)));
+        Assert.ThrowsExactly<InvalidCastException>(() => ReactiveInspector.Override(binding, 1));
+    }
+
+    [TestMethod]
     public void ValueWithoutAName_IsCalledValue()
     {
         // Their accessors have no field for the name, so that NativeAOT creates them when it compiles.
@@ -135,6 +147,11 @@ public sealed partial class BindableSlotTests
         [Bindable] public partial Mixed Mixed { get; set; }
 
         [Bindable] public partial dynamic? Anything { get; set; }
+    }
+
+    private sealed partial class Box<T>
+    {
+        [Bindable] public partial T? Value { get; set; }
     }
 
     private sealed partial class KindModel : DispatcherObject, IRunNotifier

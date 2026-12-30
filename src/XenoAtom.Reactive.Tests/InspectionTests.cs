@@ -535,6 +535,36 @@ public sealed class InspectionTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Listener_ThatAComparisonStarts_IsToldBeforeAndAfterTheWrite(bool isInRun)
+    {
+        var log = new ValueListener();
+        var box = new StartingBox { Item = new Starting("a", log.Start) };
+        using var reader = new TestRun(() => _ = box.Item);
+        reader.Update();
+        void Write() => box.Item = new Starting("b", static () => { });
+        using var writer = new TestRun(Write);
+        try
+        {
+            if (isInRun)
+            {
+                writer.Update();
+            }
+            else
+            {
+                Write();
+            }
+        }
+        finally
+        {
+            log.Stop();
+        }
+
+        Assert.AreSequenceEqual(["StartingBox.Item: a -> b"], log.Lines);
+    }
+
+    [TestMethod]
     public void Listener_ThatMovesToAnotherThread_HearsItsWrites()
     {
         var (state, other) = (new State<int>(1), new State<int>(1));
@@ -778,4 +808,25 @@ public sealed class InspectionTests
             Hook?.Invoke();
         }
     }
+}
+
+/// <summary>Calls a function when it is compared.</summary>
+internal sealed class Starting(string name, Action whenCompared) : IEquatable<Starting>
+{
+    public bool Equals(Starting? other)
+    {
+        whenCompared();
+        return ReferenceEquals(this, other);
+    }
+
+    public override bool Equals(object? obj) => Equals(obj as Starting);
+
+    public override int GetHashCode() => 0;
+
+    public override string ToString() => name;
+}
+
+internal sealed partial class StartingBox
+{
+    [Bindable] public partial Starting? Item { get; set; }
 }

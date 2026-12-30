@@ -198,7 +198,7 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
         Binding property = this;
         property.VerifyCanFollow();
         var value = source.Constant;
-        property.Accessor.Bind(Owner, source.Binding, BindableSlot.Of(ref value));
+        property.Accessor.Bind(property.Owner, source.Binding, BindableSlot.Of(ref value));
     }
 
     /// <summary>
@@ -209,12 +209,14 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// </exception>
     public void Unbind()
     {
+        // A copy: the function of the source can change the variable that this method was called on.
         Binding property = this;
         property.VerifyCanFollow();
-        if (property.Accessor.IsBound(Owner))
+        if (property.Accessor.IsBound(property.Owner))
         {
-            var value = Peek();
-            property.Accessor.SetOwnValue(Owner, BindableSlot.Of(ref value));
+            T value = default!;
+            property.Accessor.Peek(property.Owner, BindableSlot.Of(ref value));
+            property.Accessor.SetOwnValue(property.Owner, BindableSlot.Of(ref value));
         }
     }
 

@@ -13,7 +13,7 @@ Reads, writes and runs allocate nothing once a run has run for the first time. T
 | Write a `State<T>` that no run reads | 1.0 ns |
 | Write a property that no run reads | 0.6 ns |
 | Write a `State<T>`, and run the run that reads it | 18 ns |
-| Write a property, and run the run that reads it | 32 ns |
+| Write a property, and run the run that reads it | 21 ns |
 | Read a `Computed<T>` that no run reads | 6.4 ns |
 
 A property whose object [notifies its runs itself](bindable-properties.md#for-frameworks-objects-that-notify-their-runs) saves memory. A read in a run takes 3.3 ns, because it asks the object. A write, and the run that reads the property, take 24 ns.

@@ -96,6 +96,17 @@ internal sealed class BindableTable : DispatcherObject
         }
     }
 
+    /// <summary>
+    /// Checks in a debug build that a property has a type. Generated code gives the number and the type of a property to its storage, and a source gets the value
+    /// without any other check.
+    /// </summary>
+    [Conditional("DEBUG")]
+    public void AssertType<T>(int id) => Debug.Assert(TryGetAccessor(id) is null or BindingAccessor<T>);
+
+    /// <inheritdoc cref="AssertType{T}(int)"/>
+    [Conditional("DEBUG")]
+    public void AssertType<T>(BindableProperty<T>? property) => Debug.Assert(property is null || TryGetAccessor(property.Id) is null or BindingAccessor<T>);
+
     /// <summary>Sets the property that another one follows, or an empty one.</summary>
     public void SetBoundSource(int id, Binding source)
     {

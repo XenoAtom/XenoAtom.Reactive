@@ -366,6 +366,22 @@ public sealed class BindablePropertyTests
     });
 
     [TestMethod]
+    public void Unbind_StaysWithItsObject_WhenTheSourceChangesTheVariable()
+    {
+        var (first, second) = (new Slider(), new Slider { Value = 42 });
+        var binding = first.Bind.Value;
+        binding.BindTo(new Computed<double>(() =>
+        {
+            binding = second.Bind.Value;
+            return 7;
+        }));
+        binding.Unbind();
+        Assert.IsFalse(first.Bind.Value.IsBound);
+        Assert.AreEqual(7.0, first.Value);
+        Assert.AreEqual(42.0, second.Value);
+    }
+
+    [TestMethod]
     public void Unbind_LeavesThePropertyBound_WhenItsValuesCannotBeCompared()
     {
         var source = new State<Picky>(new Picky(Picky.Bad));

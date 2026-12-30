@@ -88,7 +88,10 @@ public sealed class State<T> : ReactiveValue
     public override string? ToString()
     {
         TrackRead();
-        return _value?.ToString();
+
+        // The method of a struct can change it. It has a copy, because nobody would be told about the change.
+        var value = _value;
+        return value?.ToString();
     }
 
     internal override BindingAccessor GetAccessor() => ((Binding<T>)this).Accessor;
@@ -133,11 +136,11 @@ public sealed class State<T> : ReactiveValue
             var state = (State<T>)owner;
             if (isWrite)
             {
-                state.Write(context, value.Get<T>());
+                state.Write(context, value.UnsafeGet<T>());
             }
             else
             {
-                value.Set(state.Read(context));
+                value.UnsafeSet<T>(state.Read(context));
             }
         }
 

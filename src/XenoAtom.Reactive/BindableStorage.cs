@@ -78,6 +78,7 @@ public struct BindableStorage : IEquatable<BindableStorage>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public T Read<T>(object owner, T value, BindableProperty<T> property)
     {
+        _table?.AssertType(property);
         Read(owner, BindableSlot.Of(ref value), property);
         return value;
     }
@@ -434,7 +435,6 @@ public struct BindableStorage : IEquatable<BindableStorage>
 
     /// <summary>Writes in the most frequent case: outside of runs, to an object that somebody has read, and without anything special.</summary>
     /// <returns><see langword="false"/> when <see cref="WriteSlow"/> has to do it.</returns>
-    /// <remarks>Only the last call needs what is in the registers, so nothing has to be saved. This is why the listener is not told here.</remarks>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryWrite<T>(ReactiveContext context, BindableTable? table, object owner, int id, ref T field, T value)
     {
@@ -450,6 +450,8 @@ public struct BindableStorage : IEquatable<BindableStorage>
 
         if (!EqualityComparer<T>.Default.Equals(field, value))
         {
+            // The comparison is code of an app, and can have started a listener.
+            table.TellBeforeChange(context, id);
             field = value;
             if (table.HasEntry(id))
             {
@@ -464,6 +466,8 @@ public struct BindableStorage : IEquatable<BindableStorage>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void WriteSlow<T>(ReactiveContext context, BindableTable? table, object owner, int id, ref T field, T value, string? name)
     {
+        table?.AssertType<T>(id);
+
         // The copy lets the value stay in a register.
         var copy = value;
         if (TryWriteToSource(context, table, owner, id, name, BindableSlot.Of(ref copy)) || EqualityComparer<T>.Default.Equals(field, value))

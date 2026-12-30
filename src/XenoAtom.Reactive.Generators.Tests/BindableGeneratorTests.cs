@@ -20,6 +20,7 @@ public sealed class BindableGeneratorTests
         ["set in constructor", "public partial class C { public C(string text) => Text = text; [Bindable] public partial string Text { get; set; } }"],
         ["required", "public partial class C { [Bindable] public required partial string Text { get; set; } }"],
         ["tuple, dynamic and arrays", "public partial class C { [Bindable] public partial (int A, string? B)[] X { get; set; } = []; [Bindable] public partial dynamic? Y { get; set; } }"],
+        ["dynamic that is not null", "public partial class C { [Bindable] public partial dynamic X { get; set; } = 1; [Bindable] public partial dynamic Y { get; private set; } = 1; }"],
         ["generic", "public partial class C<T, U> where T : class, new() where U : struct { [Bindable] public partial T? X { get; set; } [Bindable] public partial U Y { get; set; } }"],
         ["nested in a generic type", "public partial class Outer<T> { public partial class Child { [Bindable] public partial T Item { get; set; } = default!; } }"],
         ["generic, nested in a generic type", "public partial class Outer<T> where T : class { public partial class Child<U> where U : IComparable<U> { [Bindable] public partial U Item { get; set; } = default!; [Bindable] public partial T? Other { get; set; } } }"],
@@ -107,7 +108,7 @@ public sealed class BindableGeneratorTests
                 {
                     private static readonly global::XenoAtom.Reactive.BindableStorageGetter __bindables = static owner => ref ((global::C)owner).__bindables;
 
-                    public static readonly global::XenoAtom.Reactive.BindableProperty<int> @X = new("X", 0, __bindables, static (owner, value, isWrite) => { if (isWrite) ((global::C)owner).@X = value.Get<int>(); else value.Set<int>(((global::C)owner).@X); }, isReadOnly: false, isCorrected: false);
+                    public static readonly global::XenoAtom.Reactive.BindableProperty<int> @X = new("X", 0, __bindables, static (owner, value, isWrite) => { if (isWrite) ((global::C)owner).@X = value.UnsafeGet<int>(); else value.UnsafeSet<int>(((global::C)owner).@X); }, isReadOnly: false, isCorrected: false);
                 }
             }
 

@@ -154,10 +154,10 @@ internal static class BindableWriter
             // One delegate without the type of the property: NativeAOT adds about 1 KB for each type that a generic delegate has. Function pointers would do
             // too, but an app needs AllowUnsafeBlocks for them.
             var (owner, propertyType) = ($"(({type.FullName})owner)", property.PropertyType);
-            var read = $"value.Set<{propertyType}>({GetDynamicCast(property)}{owner}.{name});";
+            var read = $"value.UnsafeSet<{propertyType}>({GetDynamicCast(property)}{owner}.{name});";
             var access = property.IsReadOnly
                 ? $"static (owner, value, isWrite) => {read.TrimEnd(';')}"
-                : $"static (owner, value, isWrite) => {{ if (isWrite) {owner}.{name} = value.Get<{propertyType}>(); else {read} }}";
+                : $"static (owner, value, isWrite) => {{ if (isWrite) {owner}.{name} = value.UnsafeGet<{propertyType}>(); else {read} }}";
             var isInRecord = type.IsRecord ? " { IsInRecord = true }" : property.Kind != 0 ? $" {{ Kind = {property.Kind} }}" : "";
             writer.Line($"public static readonly {Library}.BindableProperty<{property.PropertyType}> {name} = new(\"{property.Name}\", {i % PropertiesOfStorage}, {GetStorage(i)}, {access}, isReadOnly: {(property.IsReadOnly ? "true" : "false")}, isCorrected: {(property.IsCorrected ? "true" : "false")}){isInRecord};");
         }
@@ -166,7 +166,12 @@ internal static class BindableWriter
     }
 
     // An argument of the type dynamic would make a call at run time out of a normal one, which NativeAOT does not have.
-    private static string GetDynamicCast(BindablePropertyModel property) => property.PropertyType is "dynamic" or "dynamic?" ? "(object?)" : "";
+    private static string GetDynamicCast(BindablePropertyModel property) => property.PropertyType switch
+    {
+        "dynamic" => "(object)",
+        "dynamic?" => "(object?)",
+        _ => "",
+    };
 
     private static string GetStorage(int index) => index < PropertiesOfStorage ? Names.Storage : $"{Names.Storage}{index / PropertiesOfStorage + 1}";
 

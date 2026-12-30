@@ -177,11 +177,11 @@ public abstract class BindingAccessor<T> : BindingAccessor
     {
         if (isWrite)
         {
-            SetValue(owner, value.Get<T>());
+            SetValue(owner, value.UnsafeGet<T>());
         }
         else
         {
-            value.Set(GetValue(owner));
+            value.UnsafeSet<T>(GetValue(owner));
         }
     }
 

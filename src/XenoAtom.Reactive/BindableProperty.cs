@@ -36,7 +36,7 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     /// <param name="name">The name of the property.</param>
     /// <param name="id">The number of the property in its storage.</param>
     /// <param name="storage">Gets the storage of an object.</param>
-    /// <param name="access">Reads and writes the property. The type of its slot is <typeparamref name="T"/>.</param>
+    /// <param name="access">Reads and writes the property. The type of its slot is <typeparamref name="T"/>, which nothing checks.</param>
     /// <param name="isReadOnly">Whether the property can only be read.</param>
     /// <param name="isCorrected">Whether a run can write the property after it has read it.</param>
     /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
