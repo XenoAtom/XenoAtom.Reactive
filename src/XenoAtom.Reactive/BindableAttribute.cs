@@ -27,4 +27,11 @@ public sealed class BindableAttribute : Attribute
     /// </summary>
     /// <remarks>Use it for a value that a run corrects, such as an offset that has to stay in the size of a content.</remarks>
     public bool IsCorrected { get; set; }
+
+    /// <summary>
+    /// For frameworks: gets or sets a number that you choose, for a property whose object notifies the runs itself. The class then implements
+    /// <see cref="IRunNotifier"/>. By default 0: the library knows who has read the property.
+    /// </summary>
+    /// <remarks>Properties that are read by the same runs have the same number.</remarks>
+    public int Kind { get; set; }
 }

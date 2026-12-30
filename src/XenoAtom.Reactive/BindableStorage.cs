@@ -4,6 +4,7 @@
 
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using XenoAtom.Reactive.Inspection;
 
 namespace XenoAtom.Reactive;
 
@@ -114,6 +115,37 @@ public struct BindableStorage : IEquatable<BindableStorage>
     }
 
     /// <summary>
+    /// Checks the thread and records the read of a property with a <see cref="BindableAttribute.Kind"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the property.</typeparam>
+    /// <param name="owner">The object that has this storage.</param>
+    /// <param name="value">The value that the object has for the property.</param>
+    /// <param name="property">The property.</param>
+    /// <returns>The value of the property, which is another one when the property follows a source.</returns>
+    /// <exception cref="InvalidOperationException">The object belongs to another thread.</exception>
+    public T ReadOfKind<T>(object owner, T value, BindableProperty<T> property)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(property);
+        var context = ReactiveContext.Current;
+        var run = context.Tracker;
+        if (run is null || !((IRunNotifier)owner).Notifies(run, property.Kind) || !TryAcquire(context, owner))
+        {
+            var isRead = owner is DispatcherObject known ? TryRead(known, property.Id) : TryRead(owner, property.Id);
+            return isRead ? value : Read(owner, value, property);
+        }
+
+        if (NotificationCheck.IsEnabled)
+        {
+            NotificationCheck.Read(run, new Binding(owner, property));
+        }
+
+        // Nobody has to remember this read. But the run depends on the source, which knows nothing about the object.
+        var source = GetTable(owner) is { HasBoundProperties: true } table ? table.GetBoundSource(property.Id) : default;
+        return source.IsEmpty ? value : ((BindingAccessor<T>)source.Accessor).GetValue(source.Owner);
+    }
+
+    /// <summary>
     /// Sets the value of a property and marks the runs that have read it.
     /// </summary>
     /// <typeparam name="T">The type of the property.</typeparam>
@@ -170,6 +202,56 @@ public struct BindableStorage : IEquatable<BindableStorage>
         }
 
         field = value;
+    }
+
+    /// <summary>
+    /// Sets the value of a property with a <see cref="BindableAttribute.Kind"/>, marks the runs that have read it, and lets the object notify its own.
+    /// </summary>
+    /// <typeparam name="T">The type of the property.</typeparam>
+    /// <param name="owner">The object that has this storage.</param>
+    /// <param name="field">The field of the property.</param>
+    /// <param name="value">The new value.</param>
+    /// <param name="property">The property.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The object belongs to another thread, the current run cannot write the property, or the property follows a source that is read-only.
+    /// </exception>
+    public readonly void WriteOfKind<T>(object owner, ref T field, T value, BindableProperty<T> property)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(property);
+        VerifyAccess(owner);
+        var table = GetTable(owner);
+        if (table is { HasBoundProperties: true } && !table.GetBoundSource(property.Id).IsEmpty)
+        {
+            // The source notifies those who depend on it.
+            Write(owner, property.Id, ref field, value, property.Name);
+            return;
+        }
+
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return;
+        }
+
+        var context = ReactiveContext.Current;
+        context.Running?.VerifyWrite(context, _table, property.Id, property.IsCorrected, owner, property.Name);
+        field = value;
+        try
+        {
+            if (table is not null && table.HasEntry(property.Id))
+            {
+                table.NotifyChanged(context, property.Id);
+            }
+            else if (ChangeListener.IsAnyStarted)
+            {
+                ChangeListener.Written(context, new Binding(owner, property));
+            }
+        }
+        finally
+        {
+            // Also when a listener or a run that was marked throws: no run must miss a change.
+            property.NotifyRuns(owner);
+        }
     }
 
     /// <summary>
@@ -230,6 +312,23 @@ public struct BindableStorage : IEquatable<BindableStorage>
 
     /// <summary>Marks what has read a property that has an entry.</summary>
     internal readonly void NotifyChanged(object owner, int id) => GetTable(owner)!.NotifyChanged(ReactiveContext.Current, id);
+
+    /// <summary>
+    /// Checks the thread, and gives an object to the dispatcher that runs on it, as each read of a run does. One that knows no dispatcher needs its table for
+    /// this.
+    /// </summary>
+    /// <returns><see langword="false"/> when the read has to be recorded for it.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private readonly bool TryAcquire(ReactiveContext context, object owner)
+    {
+        if (owner is DispatcherObject known)
+        {
+            known.Acquire(context);
+            return true;
+        }
+
+        return GetTable(owner) is { } table && table.BelongsTo(context);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryRead(ReactiveContext context, object owner, BindableTable table, int id)

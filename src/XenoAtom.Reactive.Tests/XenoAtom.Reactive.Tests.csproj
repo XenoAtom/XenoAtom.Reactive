@@ -8,6 +8,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- An IRunNotifier that forgets a run is an error. -->
+    <RuntimeHostConfigurationOption Include="XenoAtom.Reactive.CheckNotifications" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="MSTest" />
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
   </ItemGroup>

@@ -32,6 +32,7 @@ internal sealed record BindablePropertyModel(
     bool IsInit,
     bool IsReadOnly,
     bool IsCorrected,
+    int Kind,
     bool OverridesBindable,
     string? BindingModifier,
     bool HasNullableWarnings,
@@ -46,6 +47,7 @@ internal sealed record BindablePropertyModel(
         var (type, setter) = (property.ContainingType, property.SetMethod!);
         var attribute = context.Attributes[0];
         var isCorrected = attribute.NamedArguments.Any(static argument => argument is { Key: Names.IsCorrected, Value.Value: true });
+        var kind = attribute.NamedArguments.FirstOrDefault(static argument => argument.Key == Names.Kind).Value.Value is int number ? number : 0;
         return new BindablePropertyModel(
             BindableTypeModel.Create(type),
             property.Name,
@@ -56,6 +58,7 @@ internal sealed record BindablePropertyModel(
             setter.IsInitOnly,
             IsReadOnly: setter.IsInitOnly || setter.DeclaredAccessibility != property.DeclaredAccessibility,
             isCorrected,
+            kind,
             OverridesBindableProperty(property),
             GetBindingModifier(property, context.SemanticModel.Compilation),
             context.SemanticModel.GetNullableContext(syntax.SpanStart).WarningsEnabled(),

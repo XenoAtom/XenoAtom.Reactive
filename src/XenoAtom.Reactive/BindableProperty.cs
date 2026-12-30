@@ -60,6 +60,11 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
     /// </summary>
     public bool IsInRecord { get; init; }
 
+    /// <summary>
+    /// Gets the <see cref="BindableAttribute.Kind"/> of the property. When it is not 0, the object is an <see cref="IRunNotifier"/>.
+    /// </summary>
+    public int Kind { get; init; }
+
     internal override BindableProperty<T> Property => this;
 
     /// <inheritdoc/>
@@ -112,7 +117,7 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
         {
             ref var storage = ref _storage(owner);
             storage.SetBoundSource(owner, this, Id, source.Binding);
-            storage.NotifyChanged(owner, Id);
+            NotifyChanged(owner);
         }
     }
 
@@ -152,7 +157,28 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
         // An equal value was not told, but the property has another source.
         if (storage.GetVersion(owner, Id) == version)
         {
-            storage.NotifyChanged(owner, Id);
+            NotifyChanged(owner);
+        }
+    }
+
+    /// <summary>Marks what has read the property, when it has another source.</summary>
+    private void NotifyChanged(object owner)
+    {
+        _storage(owner).NotifyChanged(owner, Id);
+        if (Kind != 0)
+        {
+            NotifyRuns(owner);
+        }
+    }
+
+    /// <summary>Lets the object notify the runs that it knows, for a property with a <see cref="Kind"/>.</summary>
+    internal void NotifyRuns(object owner)
+    {
+        var property = new Binding(owner, this);
+        ((IRunNotifier)owner).NotifyRuns(property, Kind);
+        if (NotificationCheck.IsEnabled)
+        {
+            NotificationCheck.Verify(property);
         }
     }
 
@@ -162,7 +188,7 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
         ref var storage = ref _storage(owner);
         storage.VerifyAccess(owner);
         storage.SetBoundSource(owner, this, Id, source);
-        storage.NotifyChanged(owner, Id);
+        NotifyChanged(owner);
     }
 
     internal override Binding GetBoundSource(object owner)

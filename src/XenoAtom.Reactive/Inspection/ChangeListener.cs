@@ -96,16 +96,19 @@ public abstract class ChangeListener
     /// </summary>
     /// <param name="run">The run.</param>
     /// <param name="reason">
-    /// The value that was written, and the run that has written it. The value is empty after <see cref="Run.Invalidate"/>, which is no write.
+    /// The value that was written, and the run that has written it. The value is empty after <see cref="Run.Invalidate()"/>, which is no write.
     /// </param>
     protected abstract void OnWoken(Run run, in RunInvalidation reason);
 
     /// <summary>Tells the listener of a thread about a write, if there is one.</summary>
-    internal static void Written(ReactiveContext context, DispatcherObject source, int id)
+    internal static void Written(ReactiveContext context, DispatcherObject source, int id) => Written(context, Diagnostics.GetBinding(source, id));
+
+    /// <inheritdoc cref="Written(ReactiveContext, DispatcherObject, int)"/>
+    internal static void Written(ReactiveContext context, Binding value)
     {
         if (context is { Listener: { } listener, IsTelling: false })
         {
-            var (value, writer) = (Diagnostics.GetBinding(source, id), context.Running);
+            var writer = context.Running;
             using (context.LeaveRuns())
             {
                 context.IsTelling = true;

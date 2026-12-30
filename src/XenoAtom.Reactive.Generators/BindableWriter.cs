@@ -70,6 +70,16 @@ internal static class BindableWriter
     {
         var (name, storage, id) = (Escape(property.Name), GetStorage(index), index % PropertiesOfStorage);
 
+        if (property.Kind != 0)
+        {
+            WriteProperty(
+                writer,
+                property,
+                $"this.{storage}.ReadOfKind(this, field, {Properties}.{name})",
+                $"this.{storage}.WriteOfKind(this, ref field, value, {Properties}.{name})");
+            return;
+        }
+
         // An argument of the type dynamic would make a call at run time out of this one, which NativeAOT does not have.
         var cast = property.PropertyType is "dynamic" or "dynamic?" ? "(object?)" : "";
         var write = property.Type.IsRecord ? "WriteInRecord" : "Write";
@@ -144,7 +154,7 @@ internal static class BindableWriter
 
             // Function pointers would do, but an app needs AllowUnsafeBlocks for them.
             var setter = property.IsReadOnly ? "null" : $"static (owner, value) => (({type.FullName})owner).{name} = value";
-            var isInRecord = type.IsRecord ? " { IsInRecord = true }" : "";
+            var isInRecord = type.IsRecord ? " { IsInRecord = true }" : property.Kind != 0 ? $" {{ Kind = {property.Kind} }}" : "";
             writer.Line($"public static readonly {Library}.BindableProperty<{property.PropertyType}> {name} = new(\"{property.Name}\", {i % PropertiesOfStorage}, {GetStorage(i)}, static owner => (({type.FullName})owner).{name}, {setter}, isCorrected: {(property.IsCorrected ? "true" : "false")}){isInRecord};");
         }
 

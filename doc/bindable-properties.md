@@ -66,6 +66,42 @@ slider.Value(service.Bind.Limit);
 
 Two objects are never mixed up, also when their class overrides `Equals`.
 
+## For frameworks: objects that notify their runs
+
+The library remembers who has read each property. For an object of which there are thousands, this is most of its memory. When the same runs always read some of its properties, such as a layout the width of its controls, the object can notify these runs itself:
+
+```csharp
+public partial class Control : IRunNotifier
+{
+    private const int LayoutKind = 1;
+
+    [Bindable(Kind = LayoutKind)] public partial double Width { get; set; }
+    [Bindable(Kind = LayoutKind)] public partial double Height { get; set; }
+
+    public Run? Layout { get; set; }
+
+    bool IRunNotifier.Notifies(Run run, int kind) => run == Layout;
+
+    void IRunNotifier.NotifyRuns(Binding property, int kind) => Layout?.Invalidate(property);
+}
+```
+
+- `Kind` is a number that you choose for the properties that the same runs read.
+- `Notifies` says which runs the object notifies. Such a read is not recorded. All other runs are recorded as always, so a `Computed<T>` can read `control.Width` too.
+- A property that follows a source works as before: the run depends on the source.
+- When the run writes the property after it has read it, the write does not throw, and the run runs again.
+- `GetReads` does not have these reads. A `ChangeListener` hears the writes and the reasons.
+
+Both methods must say the same. A run that `NotifyRuns` forgets keeps the old value, and nobody hears of it. So run your tests with this switch, which makes it an error that names the property and the run:
+
+```xml
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="XenoAtom.Reactive.CheckNotifications" Value="true" />
+</ItemGroup>
+```
+
+The check remembers all of these reads, so it needs memory and time. Do not use it in an app.
+
 ## Records
 
 - A copy of a record, as in `service with { Limit = 1 }`, has its own readers. The copy reads the values of the original without recording it in a run.
@@ -83,6 +119,7 @@ Two objects are never mixed up, also when their class overrides `Equals`.
 | `XAR004` | Error | The type of the property cannot be the type argument of a binding, such as `Span<T>`, or a type parameter that allows it |
 | `XAR005` | Error | A bindable property must be in a class, and not in a struct |
 | `XAR006` | Error | A property of a record cannot follow another value |
+| `XAR007` | Error | A property with a `Kind` must be in a class that implements `IRunNotifier`, and not in a record |
 | `XAR101` | Warning | A computed value reads nothing that can change |
 | `XAR102` | Warning | A computed value writes |
 | `XAR103` | Warning | A property such as `State<int> Count => new(0)` creates a new value each time |

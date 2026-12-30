@@ -12,6 +12,7 @@ internal static class Names
     public const string Namespace = "XenoAtom.Reactive";
     public const string BindableAttribute = Namespace + ".BindableAttribute";
     public const string IsCorrected = "IsCorrected";
+    public const string Kind = "Kind";
 
     /// <summary>The members that the generator adds to a class.</summary>
     public const string Bind = "Bind";

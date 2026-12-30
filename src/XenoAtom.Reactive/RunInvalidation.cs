@@ -11,6 +11,14 @@ public readonly struct RunInvalidation
 {
     private readonly DispatcherObject? _source;
     private readonly int _id;
+    private readonly Binding _property;
+
+    /// <summary>Creates the reason for a run that was notified by the object of a property.</summary>
+    internal RunInvalidation(Binding property, Run? writer)
+    {
+        _property = property;
+        Writer = writer;
+    }
 
     internal RunInvalidation(DispatcherObject? source, int id, Run? writer)
     {
@@ -21,9 +29,9 @@ public readonly struct RunInvalidation
 
     /// <summary>
     /// Gets the value that has changed. The run has read it, or a computed value that depends on it. It is empty after
-    /// <see cref="Run.Invalidate"/>.
+    /// <see cref="Run.Invalidate()"/>.
     /// </summary>
-    public Binding Source => Diagnostics.GetBinding(_source, _id);
+    public Binding Source => _property.IsEmpty ? Diagnostics.GetBinding(_source, _id) : _property;
 
     /// <summary>
     /// Gets the run that has changed the value, or <see langword="null"/> for a change outside of runs, such as one of an event handler.
@@ -39,7 +47,7 @@ public readonly struct RunInvalidation
     /// <returns>The description.</returns>
     public override string ToString()
     {
-        var source = _source is null ? "Invalidate" : Diagnostics.Describe(_source, _id);
+        var source = !_property.IsEmpty ? _property.ToString() : _source is null ? "Invalidate" : Diagnostics.Describe(_source, _id);
         return Writer is null ? source : $"{source}, written by {Writer}";
     }
 }

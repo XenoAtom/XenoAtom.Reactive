@@ -40,6 +40,7 @@ public sealed class BindableGeneratorTests
         ["base class with a property Bind", "public class A { public int Bind => 1; } public partial class B : A { [Bindable] public partial int X { get; set; } }"],
         ["record", "public partial record R(string Name) { [Bindable] public partial int X { get; set; } } public sealed partial record S(string Name, int Y) : R(Name) { [Bindable] public partial int Z { get; set; } }"],
         ["dispatcher object", "public partial class C : DispatcherObject { [Bindable] public partial int X { get; set; } }"],
+        ["object that notifies its runs", "public partial class C : IRunNotifier { [Bindable(Kind = 2)] public partial string? X { get; set; } [Bindable(Kind = 3)] public partial dynamic? Y { get; private set; } bool IRunNotifier.Notifies(Run run, int kind) => false; void IRunNotifier.NotifyRuns(Binding property, int kind) { } } public partial class D : C { [Bindable(Kind = 1, IsCorrected = true)] internal partial int Z { get; init; } }"],
         ["obsolete", "public partial class C { [Bindable, Obsolete] public partial int X { get; set; } }"],
         ["names that the generator uses", "public partial class C { [Bindable] public partial int Owner { get; set; } [Bindable] public partial int owner { get; set; } [Bindable] public partial int _owner { get; set; } [Bindable] public partial int value { get; set; } [Bindable] public partial int Binding { get; set; } }"],
         ["without nullable types", "#nullable disable\npublic partial class C { [Bindable] public partial string X { get; set; } }"],

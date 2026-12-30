@@ -130,7 +130,7 @@ public abstract class Run : DispatcherObject, IDisposable
     public static UntrackedScope Untracked() => new(ReactiveContext.Current);
 
     /// <summary>
-    /// Runs when this is necessary: when the run never ran, after <see cref="Invalidate"/>, or when something that it has read is another
+    /// Runs when this is necessary: when the run never ran, after <see cref="Invalidate()"/>, or when something that it has read is another
     /// value now.
     /// </summary>
     /// <returns><see langword="true"/> when the run ran.</returns>
@@ -171,7 +171,21 @@ public abstract class Run : DispatcherObject, IDisposable
         var context = ReactiveContext.Current;
         VerifyAccess(context);
         _states |= States.Forced;
-        Mark(source: null, id: 0, context.Running);
+        Mark(new RunInvalidation(source: null, id: 0, context.Running));
+    }
+
+    /// <summary>
+    /// Makes this run run at the next <see cref="Update"/>, because of a property that has changed. An <see cref="IRunNotifier"/> calls it.
+    /// </summary>
+    /// <param name="property">The property. It becomes the <see cref="RunInvalidation.Source"/>.</param>
+    /// <remarks>In the run itself it causes another run after this one.</remarks>
+    /// <exception cref="InvalidOperationException">The run belongs to another thread.</exception>
+    public void Invalidate(Binding property)
+    {
+        var context = ReactiveContext.Current;
+        VerifyAccess(context);
+        _states |= States.Forced;
+        Mark(new RunInvalidation(property, context.Running));
     }
 
     /// <summary>
@@ -184,6 +198,10 @@ public abstract class Run : DispatcherObject, IDisposable
         if (!IsDisposed)
         {
             _states |= States.Disposed;
+            if (NotificationCheck.IsEnabled)
+            {
+                NotificationCheck.Forget(this);
+            }
 
             // While it runs or looks at its links, they are in use.
             if (!IsBusy)
@@ -228,7 +246,9 @@ public abstract class Run : DispatcherObject, IDisposable
     }
 
     /// <summary>Marks this run after the change of a value that it has read, directly or through a computed value.</summary>
-    internal void Mark(DispatcherObject? source, int id, Run? writer)
+    internal void Mark(DispatcherObject? source, int id, Run? writer) => Mark(new RunInvalidation(source, id, writer));
+
+    private void Mark(in RunInvalidation invalidation)
     {
         if ((_states & (States.Invalid | States.Disposed)) != 0)
         {
@@ -241,13 +261,13 @@ public abstract class Run : DispatcherObject, IDisposable
             // It may read the value only now, or look at it now. The versions decide at the end.
             if (IsRunning)
             {
-                ReactiveContext.Current.AddWriterDuringRun(this, writer);
+                ReactiveContext.Current.AddWriterDuringRun(this, invalidation.Writer);
             }
 
             return;
         }
 
-        Tell(new RunInvalidation(source, id, writer));
+        Tell(invalidation);
     }
 
     /// <summary>Tells whoever has the run that it has become invalid, and the listener of the thread.</summary>
@@ -379,6 +399,11 @@ public abstract class Run : DispatcherObject, IDisposable
         _cursor = 0;
         _start = ++context.Clock;
         _states = (_states & ~(States.Invalid | States.Forced)) | States.Running;
+        if (NotificationCheck.IsEnabled)
+        {
+            NotificationCheck.Forget(this);
+        }
+
         context.Running = this;
         context.Tracker = this;
         try
