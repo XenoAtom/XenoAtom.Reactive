@@ -42,6 +42,41 @@ public sealed class ComputedTests
     });
 
     [TestMethod]
+    public void IsNeededBy_FindsTheRunsBehindComputedValues()
+    {
+        var state = new State<int>(1);
+        Run? function = null;
+        var first = new Computed<int>(() =>
+        {
+            function = Run.Current;
+            return state.Value;
+        });
+        var second = new Computed<int>(() => first.Value + 1);
+        var third = new Computed<int>(() => first.Value + second.Value);
+        Assert.AreEqual(3, third.Value);
+        Assert.IsFalse(function!.IsNeededBy(static _ => true));
+
+        using var one = new TestRun(() => _ = third.Value);
+        using var two = new TestRun(() => _ = first.Value);
+        one.Update();
+        Assert.IsTrue(function.IsNeededBy(run => run == one));
+        Assert.IsFalse(function.IsNeededBy(run => run == two));
+        two.Update();
+        Assert.IsTrue(function.IsNeededBy(run => run == two));
+        Assert.IsFalse(function.IsNeededBy(run => run != one && run != two));
+
+        // A run that computes nothing is there for itself, until it has ended.
+        Assert.IsTrue(one.IsNeededBy(run => run == one));
+        Assert.IsFalse(one.IsNeededBy(run => run == two));
+        one.Dispose();
+        Assert.IsFalse(one.IsNeededBy(static _ => true));
+        Assert.IsFalse(function.IsNeededBy(run => run == one));
+        two.Dispose();
+        Assert.IsFalse(function.IsNeededBy(static _ => true));
+        Assert.ThrowsExactly<ArgumentNullException>(() => function.IsNeededBy(null!));
+    }
+
+    [TestMethod]
     public void EqualResult_StopsThere() => WithAndWithoutLoop(static () =>
     {
         var number = new State<int>(1);

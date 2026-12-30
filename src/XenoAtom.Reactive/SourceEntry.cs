@@ -86,6 +86,14 @@ internal struct SourceEntry
         }
     }
 
+    /// <summary>Gets whether one of the runs that read the value matches, or one behind a computed value.</summary>
+    public readonly bool HasReader(Predicate<Run> match) => Readers switch
+    {
+        null => false,
+        ReaderList list => list.Has(match),
+        _ => Unsafe.As<Run>(Readers).Matches(match),
+    };
+
     /// <summary>Adds a run to the readers of a value.</summary>
     /// <param name="source">The value.</param>
     /// <param name="id">The number of the property in a <see cref="BindableTable"/>.</param>
@@ -179,6 +187,20 @@ internal sealed class ReaderList
         {
             ref readonly var item = ref Get(i);
             if (ReferenceEquals(item.Run, run) && item.LinkIndex < linkIndex)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Gets whether one of the runs matches, see <see cref="SourceEntry.HasReader"/>.</summary>
+    public bool Has(Predicate<Run> match)
+    {
+        for (var i = 0; i < Count; i++)
+        {
+            if (Get(i).Run.Matches(match))
             {
                 return true;
             }

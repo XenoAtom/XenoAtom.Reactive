@@ -171,6 +171,28 @@ public abstract class Run : DispatcherObject, IDisposable
     }
 
     /// <summary>
+    /// Gets whether a run that matches needs this one. The run of a computed value is needed by the runs that depend on the value, directly or through
+    /// other computed values, see <see cref="Current"/>. All others are only there for themselves.
+    /// </summary>
+    /// <param name="match">Says whether a run is one that counts. It gets no run of a computed value, and one with several ways to it can come more than once. It must not change a value.</param>
+    /// <returns>Whether there is one.</returns>
+    /// <remarks>
+    /// With it, something that wakes a function again and again, such as a clock, finds out whether somebody still needs the answer. Nobody needs a
+    /// computed value that no run has read, also when other code has asked for it.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="match"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The run belongs to another thread.</exception>
+    public bool IsNeededBy(Predicate<Run> match)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+        VerifyAccess();
+        return !IsDisposed && Matches(match);
+    }
+
+    /// <summary>See <see cref="IsNeededBy"/>.</summary>
+    internal virtual bool Matches(Predicate<Run> match) => match(this);
+
+    /// <summary>
     /// Makes this run run at the next <see cref="Update"/>, whatever it has read.
     /// </summary>
     /// <remarks>In the run itself it causes another run after this one.</remarks>

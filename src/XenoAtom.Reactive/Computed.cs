@@ -217,6 +217,8 @@ internal abstract class ComputedRun : Run
 
     public void Connect(bool isConnected) => SetConnected(isConnected);
 
+    internal sealed override bool Matches(Predicate<Run> match) => Value.Entry.HasReader(match);
+
     /// <summary>Tells that the function reads the value that it computes.</summary>
     [DoesNotReturn]
     public void ThrowReadsItself()
