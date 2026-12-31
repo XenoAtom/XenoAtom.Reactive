@@ -1,0 +1,311 @@
+// What others can use of XenoAtom.Reactive
+//
+// A test compares this file with the code. When you want a change, write it again with XAR_API=write.
+//
+// record A(...)  The parameters are properties too, and the members that the compiler writes are there.
+// Not here:      what is public without the word "public", and an override that changes nothing for a caller.
+
+namespace XenoAtom.Reactive
+
+sealed class AsyncState<T> : IDisposable
+  AsyncState(Func<CancellationToken, Task<T>> load)
+  bool IsLoading { get; }
+  AsyncValue<T> Value { get; }
+  void Dispose()
+  AsyncValue<T> Peek()
+  void Reload()
+
+[Union] readonly struct AsyncValue<T> : IUnion, IEquatable<AsyncValue<T>>
+  AsyncValue(Exception value)
+  AsyncValue(Loading value)
+  AsyncValue(T value)
+  Exception? Error { get; }
+  bool IsLoading { get; }
+  object? Value { get; }
+  bool Equals(AsyncValue<T> other)
+  bool TryGetValue([MaybeNullWhen(false)] out T value)
+  static bool operator ==(AsyncValue<T> left, AsyncValue<T> right)
+  static bool operator !=(AsyncValue<T> left, AsyncValue<T> right)
+
+[EditorBrowsable(EditorBrowsableState.Never)] delegate void BindableAccess(object owner, BindableSlot value, bool isWrite)
+
+[AttributeUsage(AttributeTargets.Property, Inherited = false)] sealed class BindableAttribute : Attribute
+  BindableAttribute()
+  bool IsCorrected { get; set; }
+  int Kind { get; set; }
+
+class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
+  BindableList()
+  BindableList(IEnumerable<T> items)
+  int Count { get; }
+  bool IsCorrected { get; init; }
+  T this[int index] { get; set; }
+  void Add(T item)
+  void AddRange(IEnumerable<T> items)
+  void AddRange(params ReadOnlySpan<T> items)
+  void Clear()
+  bool Contains(T item)
+  void CopyTo(T[] array, int arrayIndex)
+  BindableList<T>.Enumerator GetEnumerator()
+  int IndexOf(T item)
+  void Insert(int index, T item)
+  void Move(int oldIndex, int newIndex)
+  protected virtual void OnAdding(T item)
+  protected virtual void OnRemoving(T item)
+  bool Remove(T item)
+  void RemoveAt(int index)
+  void RemoveRange(int index, int count)
+  void SynchronizeTo<TResult>(List<TResult> results, ref long position, Func<T, TResult> create, Action<TResult> remove)
+  bool TryGetChanges(ref long position, out ReadOnlySpan<ListChange> changes)
+
+struct BindableList<T>.Enumerator : IEnumerator<T>
+  T Current { get; }
+  void Dispose()
+  bool MoveNext()
+
+[EditorBrowsable(EditorBrowsableState.Never)] sealed class BindableProperty<T> : BindingAccessor<T>
+  BindableProperty(string name, int id, BindableStorageGetter storage, BindableAccess access, bool isReadOnly, bool isCorrected)
+  int Id { get; }
+  bool IsInRecord { get; init; }
+  int Kind { get; init; }
+
+[EditorBrowsable(EditorBrowsableState.Never)] readonly ref struct BindableSlot
+  T UnsafeGet<T>()
+  void UnsafeSet<T>(T value)
+
+[EditorBrowsable(EditorBrowsableState.Never)] struct BindableStorage : IEquatable<BindableStorage>
+  static BindableStorage Create()
+  bool Equals(BindableStorage other)
+  T Read<T>(object owner, T value, BindableProperty<T> property)
+  T ReadOfKind<T>(object owner, T value, BindableProperty<T> property)
+  bool TryRead(DispatcherObject owner, int id)
+  bool TryRead(object owner, int id)
+  void Write<T>(DispatcherObject owner, int id, ref T field, T value, [CallerMemberName] string? name = null)
+  void Write<T>(object owner, int id, ref T field, T value, [CallerMemberName] string? name = null)
+  void WriteInRecord<T>(object owner, int id, ref T field, T value, [CallerMemberName] string? name = null)
+  void WriteOfKind<T>(object owner, ref T field, T value, BindableProperty<T> property)
+  static bool operator ==(BindableStorage left, BindableStorage right)
+  static bool operator !=(BindableStorage left, BindableStorage right)
+
+[EditorBrowsable(EditorBrowsableState.Never)] delegate ref BindableStorage BindableStorageGetter(object owner)
+
+readonly struct Binding : IEquatable<Binding>
+  Binding(object owner, BindingAccessor accessor)
+  BindingAccessor Accessor { get; }
+  bool CanWrite { get; }
+  bool IsBound { get; }
+  bool IsEmpty { get; }
+  bool IsReadOnly { get; }
+  object Owner { get; }
+  bool Equals(Binding other)
+  static bool operator ==(Binding left, Binding right)
+  static bool operator !=(Binding left, Binding right)
+
+readonly struct Binding<T> : IEquatable<Binding<T>>
+  Binding(object owner, BindingAccessor<T> accessor)
+  BindingAccessor<T> Accessor { get; }
+  bool CanWrite { get; }
+  bool IsBound { get; }
+  bool IsEmpty { get; }
+  bool IsReadOnly { get; }
+  object Owner { get; }
+  void BindTo(Source<T> source)
+  bool Equals(Binding<T> other)
+  T GetValue()
+  T Peek()
+  void SetValue(T value)
+  bool TrySetValue(T value)
+  void Unbind()
+  static bool operator ==(Binding<T> left, Binding<T> right)
+  static implicit operator Binding(Binding<T> binding)
+  static bool operator !=(Binding<T> left, Binding<T> right)
+
+abstract class BindingAccessor
+  bool IsCorrected { get; }
+  bool IsReadOnly { get; }
+  string Name { get; }
+
+abstract class BindingAccessor<T> : BindingAccessor
+  protected BindingAccessor(string name, bool isReadOnly, bool isCorrected)
+  abstract T GetValue(object owner)
+  abstract void SetValue(object owner, T value)
+
+sealed class Computed<T> : ReactiveValue
+  Computed(Func<T> compute)
+  T Value { get; }
+  T Peek()
+  static implicit operator Binding<T>(Computed<T> computed)
+  static implicit operator Source<T>(Computed<T> computed)
+
+sealed class Dispatcher // only the library creates one
+  static Dispatcher Current { get; }
+  DispatcherHost? Host { get; }
+  bool IsRunning { get; }
+  int MaxRounds { get; set; }
+  event Action<RunLoop>? LoopDetected
+  bool CheckAccess()
+  static Dispatcher CreateUnbound()
+  IDisposable Follow<T>(Binding<T> binding, Action<T> changed)
+  IDisposable Follow<T>(Binding<T> binding, Action<T> changed, IEqualityComparer<T>? comparer)
+  IDisposable Follow<T>(Func<T> read, Action<T> changed)
+  IDisposable Follow<T>(Func<T> read, Action<T> changed, IEqualityComparer<T>? comparer)
+  IDisposable Follow<T>(Source<T> source, Action<T> changed)
+  IDisposable Follow<T>(Source<T> source, Action<T> changed, IEqualityComparer<T>? comparer)
+  Task InvokeAsync(Action action)
+  Task InvokeAsync(Func<Task> function)
+  Task<T> InvokeAsync<T>(Func<T> function)
+  Task<T> InvokeAsync<T>(Func<Task<T>> function)
+  void Post(Action action)
+  void Post<TState>(Action<TState> action, TState state)
+  void VerifyAccess()
+
+abstract class DispatcherHost
+  protected DispatcherHost()
+  Dispatcher? Dispatcher { get; }
+  protected virtual object? GetPostContext()
+  void Post(Action action)
+  void Post<TState>(Action<TState> action, TState state)
+  protected virtual void Run(PostedAction action)
+  protected bool RunPosted()
+  protected void Start()
+  protected void Stop()
+  protected abstract void Wake()
+
+abstract class DispatcherObject
+  protected DispatcherObject()
+  virtual Dispatcher Dispatcher { get; }
+  protected Dispatcher? OwnerDispatcher { get; }
+  protected virtual Dispatcher? Unowned { get; }
+  bool CheckAccess()
+  protected virtual bool CheckAccessFromOtherThread(Dispatcher owner)
+  protected void Release(Dispatcher dispatcher)
+  protected void SetOwner(Dispatcher? dispatcher)
+  protected bool TryAcquire(Dispatcher dispatcher)
+  void VerifyAccess()
+
+interface IRunNotifier
+  bool Notifies(Run run, int kind)
+  void NotifyRuns(Binding property, int kind)
+
+readonly record struct ListChange(ListChangeKind Kind, int Index, int Count, int OldIndex)
+
+enum ListChangeKind { Insert, Remove, Replace, Move }
+
+sealed class LiveState<T> : ReactiveValue
+  LiveState(T value)
+  T Value { get; }
+  T Peek()
+  void Set(T value)
+  static implicit operator Binding<T>(LiveState<T> state)
+  static implicit operator Source<T>(LiveState<T> state)
+
+sealed class Loading // only the library creates one
+  static Loading Instance { get; }
+
+readonly struct PostedAction
+  object? Context { get; }
+  bool IsLiveUpdate { get; }
+  void Invoke()
+
+abstract class ReactiveValue : DispatcherObject
+  string? Name { get; init; }
+
+abstract class Run : DispatcherObject, IDisposable
+  protected Run()
+  static Run? Current { get; }
+  bool IsDisposed { get; }
+  bool IsInvalid { get; }
+  virtual bool IsPure { get; }
+  bool IsRunning { get; }
+  virtual int Order { get; }
+  void Dispose()
+  protected abstract void Execute()
+  void Invalidate()
+  void Invalidate(Binding property)
+  bool IsNeededBy(Predicate<Run> match)
+  protected virtual void OnDisposed()
+  protected virtual void OnInvalidated(in RunInvalidation invalidation)
+  static UntrackedScope Untracked()
+  bool Update()
+
+readonly struct RunInvalidation
+  Binding Source { get; }
+  Run? Writer { get; }
+
+sealed class RunLoop // only the library creates one
+  Run Run { get; }
+  IReadOnlyList<RunLoopStep> Steps { get; }
+
+readonly record struct RunLoopStep(Binding Source, Run Writer, Run Reader)
+
+sealed class RunQueue
+  RunQueue()
+  RunQueue(Action requestFlush)
+  bool IsEmpty { get; }
+  int MaxRounds { get; init; }
+  event Action<RunLoop>? LoopDetected
+  Run Add(Action action)
+  Run Add(Action action, int order)
+  void Enqueue(Run run)
+  void Enqueue(Run run, in RunInvalidation invalidation)
+  bool Flush()
+  IDisposable Follow<T>(Binding<T> binding, Action<T> changed)
+  IDisposable Follow<T>(Binding<T> binding, Action<T> changed, IEqualityComparer<T>? comparer)
+  IDisposable Follow<T>(Binding<T> binding, Action<T> changed, int order)
+  IDisposable Follow<T>(Binding<T> binding, Action<T> changed, int order, IEqualityComparer<T>? comparer)
+  IDisposable Follow<T>(Func<T> read, Action<T> changed)
+  IDisposable Follow<T>(Func<T> read, Action<T> changed, IEqualityComparer<T>? comparer)
+  IDisposable Follow<T>(Func<T> read, Action<T> changed, int order)
+  IDisposable Follow<T>(Func<T> read, Action<T> changed, int order, IEqualityComparer<T>? comparer)
+  IDisposable Follow<T>(Source<T> source, Action<T> changed)
+  IDisposable Follow<T>(Source<T> source, Action<T> changed, IEqualityComparer<T>? comparer)
+  IDisposable Follow<T>(Source<T> source, Action<T> changed, int order)
+  IDisposable Follow<T>(Source<T> source, Action<T> changed, int order, IEqualityComparer<T>? comparer)
+
+readonly struct Source<T>
+  Source(Binding<T> binding)
+  Source(T value)
+  Binding<T> Binding { get; }
+  bool IsConstant { get; }
+  T GetValue()
+  static implicit operator Source<T>(Binding<T> binding)
+  static implicit operator Source<T>(T value)
+
+sealed class State<T> : ReactiveValue
+  State(T value)
+  bool IsCorrected { get; init; }
+  T Value { get; set; }
+  T Peek()
+  static implicit operator Binding<T>(State<T> state)
+  static implicit operator Source<T>(State<T> state)
+
+readonly ref struct UntrackedScope
+  void Dispose()
+
+namespace XenoAtom.Reactive.Inspection
+
+abstract class ChangeListener
+  protected ChangeListener()
+  protected abstract void OnWoken(Run run, in RunInvalidation reason)
+  protected virtual void OnWriting(Binding value, Run? writer)
+  protected abstract void OnWritten(Binding value, Run? writer)
+  void Start()
+  void Stop()
+
+abstract class PropertyOverride : ReactiveValue
+  abstract bool IsActive { get; }
+  abstract Binding Property { get; }
+  abstract Binding Source { get; }
+  abstract bool Restore()
+
+static class ReactiveInspector
+  static Delegate? GetFunction(ReactiveValue value)
+  static ValueOrigin GetOrigin(Binding property)
+  static Binding[] GetReads(ReactiveValue value)
+  static Binding[] GetReads(Run run)
+  static PropertyOverride Override<T>(Binding<T> property, T value)
+  static bool TryGetValue(Binding property, out object? value)
+
+readonly record struct ValueOrigin(ValueOriginKind Kind, Binding Source, ReactiveValue? Function)
+
+enum ValueOriginKind { Own, Writable, ReadOnly, Function, Override }
