@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace XenoAtom.Reactive;
@@ -115,6 +116,237 @@ public sealed class RunQueue
     }
 
     /// <summary>
+    /// Follows a value in this queue: calls <paramref name="changed"/> with the first value at the next <see cref="Flush"/>, and then at
+    /// each flush where the value is another one.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="read">Reads the value. Whatever it reads is followed.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including what
+    /// <paramref name="read"/> reads.
+    /// </param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <remarks>
+    /// Two values are compared with <see cref="EqualityComparer{T}.Default"/>. An exception of <paramref name="read"/> or
+    /// <paramref name="changed"/> comes out of <see cref="Flush"/>, and the follower goes on with the next change. Like a <see cref="Run"/>,
+    /// it stops after <see cref="MaxRounds"/> rounds in one flush and raises <see cref="LoopDetected"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="read"/> or <paramref name="changed"/> is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IDisposable Follow<T>(Func<T> read, Action<T> changed) => Follow(read, changed, order: 0, comparer: null);
+
+    /// <summary>
+    /// Follows a value in this queue: calls <paramref name="changed"/> with the first value at the next <see cref="Flush"/>, and then at
+    /// each flush where the value is another one according to <paramref name="comparer"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="read">Reads the value. Whatever it reads is followed. It must only read.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including what
+    /// <paramref name="read"/> reads.
+    /// </param>
+    /// <param name="comparer">Decides whether two values are equal, or <see langword="null"/> for <see cref="EqualityComparer{T}.Default"/>.</param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentNullException"><paramref name="read"/> or <paramref name="changed"/> is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IDisposable Follow<T>(Func<T> read, Action<T> changed, IEqualityComparer<T>? comparer) => Follow(read, changed, order: 0, comparer);
+
+    /// <summary>
+    /// Follows a value in this queue at a given <paramref name="order"/>: calls <paramref name="changed"/> with the first value at the next
+    /// <see cref="Flush"/>, and then at each flush where the value is another one.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="read">Reads the value. Whatever it reads is followed. It must only read.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including what
+    /// <paramref name="read"/> reads.
+    /// </param>
+    /// <param name="order">The place among the other runs, see <see cref="Run.Order"/>.</param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentNullException"><paramref name="read"/> or <paramref name="changed"/> is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IDisposable Follow<T>(Func<T> read, Action<T> changed, int order) => Follow(read, changed, order, comparer: null);
+
+    /// <summary>
+    /// Follows a value in this queue at a given <paramref name="order"/>: calls <paramref name="changed"/> with the first value at the next
+    /// <see cref="Flush"/>, and then at each flush where the value is another one according to <paramref name="comparer"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="read">Reads the value. Whatever it reads is followed. It must only read.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including what
+    /// <paramref name="read"/> reads.
+    /// </param>
+    /// <param name="order">The place among the other runs, see <see cref="Run.Order"/>.</param>
+    /// <param name="comparer">Decides whether two values are equal, or <see langword="null"/> for <see cref="EqualityComparer{T}.Default"/>.</param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentNullException"><paramref name="read"/> or <paramref name="changed"/> is <see langword="null"/>.</exception>
+    public IDisposable Follow<T>(Func<T> read, Action<T> changed, int order, IEqualityComparer<T>? comparer)
+    {
+        VerifyFollowArguments(read, changed);
+        return StartFollow(new ValueFollower<T>(dispatcher: null, this, order, read, changed, comparer, sourceOwner: null, sourceAccessor: null, initial: default!));
+    }
+
+    /// <summary>
+    /// Follows a binding in this queue: calls <paramref name="changed"/> with the first value at the next <see cref="Flush"/>, and then at
+    /// each flush where the value is another one.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="binding">The property or value to follow.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including
+    /// <paramref name="binding"/>.
+    /// </param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentException"><paramref name="binding"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="changed"/> is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IDisposable Follow<T>(Binding<T> binding, Action<T> changed) => Follow(binding, changed, order: 0, comparer: null);
+
+    /// <summary>
+    /// Follows a binding in this queue: calls <paramref name="changed"/> with the first value at the next <see cref="Flush"/>, and then at
+    /// each flush where the value is another one according to <paramref name="comparer"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="binding">The property or value to follow.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including
+    /// <paramref name="binding"/>.
+    /// </param>
+    /// <param name="comparer">Decides whether two values are equal, or <see langword="null"/> for <see cref="EqualityComparer{T}.Default"/>.</param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentException"><paramref name="binding"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="changed"/> is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IDisposable Follow<T>(Binding<T> binding, Action<T> changed, IEqualityComparer<T>? comparer) => Follow(binding, changed, order: 0, comparer);
+
+    /// <summary>
+    /// Follows a binding in this queue at a given <paramref name="order"/>: calls <paramref name="changed"/> with the first value at the next
+    /// <see cref="Flush"/>, and then at each flush where the value is another one.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="binding">The property or value to follow.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including
+    /// <paramref name="binding"/>.
+    /// </param>
+    /// <param name="order">The place among the other runs, see <see cref="Run.Order"/>.</param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentException"><paramref name="binding"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="changed"/> is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IDisposable Follow<T>(Binding<T> binding, Action<T> changed, int order) => Follow(binding, changed, order, comparer: null);
+
+    /// <summary>
+    /// Follows a binding in this queue at a given <paramref name="order"/>: calls <paramref name="changed"/> with the first value at the next
+    /// <see cref="Flush"/>, and then at each flush where the value is another one according to <paramref name="comparer"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="binding">The property or value to follow.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including
+    /// <paramref name="binding"/>.
+    /// </param>
+    /// <param name="order">The place among the other runs, see <see cref="Run.Order"/>.</param>
+    /// <param name="comparer">Decides whether two values are equal, or <see langword="null"/> for <see cref="EqualityComparer{T}.Default"/>.</param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentException"><paramref name="binding"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="changed"/> is <see langword="null"/>.</exception>
+    public IDisposable Follow<T>(Binding<T> binding, Action<T> changed, int order, IEqualityComparer<T>? comparer)
+    {
+        VerifyFollowBinding(binding, changed);
+        return StartFollow(new ValueFollower<T>(dispatcher: null, this, order, read: null, changed, comparer, binding.Owner, binding.Accessor, initial: default!));
+    }
+
+    /// <summary>
+    /// Follows a source in this queue: calls <paramref name="changed"/> with the first value at the next <see cref="Flush"/>, and then at
+    /// each flush where the value is another one. A constant source calls <paramref name="changed"/> once.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="source">The value or binding to follow.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including what
+    /// <paramref name="source"/> follows.
+    /// </param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentNullException"><paramref name="changed"/> is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IDisposable Follow<T>(Source<T> source, Action<T> changed) => Follow(source, changed, order: 0, comparer: null);
+
+    /// <summary>
+    /// Follows a source in this queue: calls <paramref name="changed"/> with the first value at the next <see cref="Flush"/>, and then at
+    /// each flush where the value is another one according to <paramref name="comparer"/>. A constant source calls <paramref name="changed"/> once.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="source">The value or binding to follow.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including what
+    /// <paramref name="source"/> follows.
+    /// </param>
+    /// <param name="comparer">Decides whether two values are equal, or <see langword="null"/> for <see cref="EqualityComparer{T}.Default"/>.</param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentNullException"><paramref name="changed"/> is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IDisposable Follow<T>(Source<T> source, Action<T> changed, IEqualityComparer<T>? comparer) => Follow(source, changed, order: 0, comparer);
+
+    /// <summary>
+    /// Follows a source in this queue at a given <paramref name="order"/>: calls <paramref name="changed"/> with the first value at the next
+    /// <see cref="Flush"/>, and then at each flush where the value is another one. A constant source calls <paramref name="changed"/> once.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="source">The value or binding to follow.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including what
+    /// <paramref name="source"/> follows.
+    /// </param>
+    /// <param name="order">The place among the other runs, see <see cref="Run.Order"/>.</param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentNullException"><paramref name="changed"/> is <see langword="null"/>.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IDisposable Follow<T>(Source<T> source, Action<T> changed, int order) => Follow(source, changed, order, comparer: null);
+
+    /// <summary>
+    /// Follows a source in this queue at a given <paramref name="order"/>: calls <paramref name="changed"/> with the first value at the next
+    /// <see cref="Flush"/>, and then at each flush where the value is another one according to <paramref name="comparer"/>. A constant source
+    /// calls <paramref name="changed"/> once.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="source">The value or binding to follow.</param>
+    /// <param name="changed">
+    /// Called with each new value, outside of runs: what it reads is not followed, and it may write any value, including what
+    /// <paramref name="source"/> follows.
+    /// </param>
+    /// <param name="order">The place among the other runs, see <see cref="Run.Order"/>.</param>
+    /// <param name="comparer">Decides whether two values are equal, or <see langword="null"/> for <see cref="EqualityComparer{T}.Default"/>.</param>
+    /// <returns>Something to dispose when the value does not have to be followed any more.</returns>
+    /// <inheritdoc cref="Follow{T}(Func{T}, Action{T})" path="/remarks"/>
+    /// <exception cref="ArgumentNullException"><paramref name="changed"/> is <see langword="null"/>.</exception>
+    public IDisposable Follow<T>(Source<T> source, Action<T> changed, int order, IEqualityComparer<T>? comparer)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        return StartFollow(new ValueFollower<T>(
+            dispatcher: null,
+            this,
+            order,
+            read: null,
+            changed,
+            comparer,
+            source.IsConstant ? null : source.Binding.Owner,
+            source.IsConstant ? null : source.Binding.Accessor,
+            source.Constant));
+    }
+
+    /// <summary>
     /// Adds a run that has to run. For a run that is not new, use the other overload in <see cref="Run.OnInvalidated"/>.
     /// </summary>
     /// <param name="run">The run.</param>
@@ -133,14 +365,15 @@ public sealed class RunQueue
         _queue.Enqueue(run, ((long)run.Order << 32) | (uint)run.Number);
         if (_isFlushing)
         {
-            if (invalidation.Writer is not null)
+            var writer = invalidation.Writer ?? ReactiveContext.Current.ActiveQueueFollower;
+            if (writer is not null)
             {
                 if (_causes.Count == MaxCauses)
                 {
                     _causes.Dequeue();
                 }
 
-                _causes.Enqueue((run, invalidation));
+                _causes.Enqueue((run, invalidation.Writer is not null ? invalidation : new RunInvalidation(invalidation.Source, writer)));
             }
         }
         else if (!_isRequested)
@@ -179,10 +412,10 @@ public sealed class RunQueue
                 }
 
                 var rounds = run.Flush.Number == _flushes ? run.Flush.Rounds : 0;
-                if (rounds == MaxRounds)
+                if (rounds >= MaxRounds)
                 {
                     _postponed.Add(run);
-                    LoopDetected?.Invoke(CreateReport(run));
+                    LoopDetected?.Invoke(RunLoop.Create(run, _causes));
                     continue;
                 }
 
@@ -190,6 +423,10 @@ public sealed class RunQueue
                 if (run.Update())
                 {
                     run.Flush = (_flushes, rounds + 1);
+                    if (run is FollowerRun follower)
+                    {
+                        follower.NotifyIfPending();
+                    }
                 }
             }
 
@@ -228,31 +465,35 @@ public sealed class RunQueue
         }
     }
 
-    /// <summary>Follows the changes backwards from a run, until a run comes a second time.</summary>
-    private RunLoop CreateReport(Run last)
+    private static void VerifyFollowArguments(Delegate? read, Delegate? changed)
     {
-        var steps = new List<RunLoopStep>();
-        var causes = _causes.ToArray();
-        var reader = last;
-        for (var i = causes.Length - 1; i >= 0; i--)
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(changed);
+    }
+
+    private static void VerifyFollowBinding(Binding binding, Delegate? changed)
+    {
+        if (binding.IsEmpty)
         {
-            if (!ReferenceEquals(causes[i].Reader, reader))
-            {
-                continue;
-            }
-
-            var writer = causes[i].Invalidation.Writer!;
-            steps.Add(new RunLoopStep(causes[i].Invalidation.Source, writer, reader));
-            if (ReferenceEquals(writer, last) || steps.Exists(step => ReferenceEquals(step.Reader, writer)))
-            {
-                break;
-            }
-
-            reader = writer;
+            Binding.ThrowEmpty(nameof(binding));
         }
 
-        steps.Reverse();
-        return new RunLoop(last, steps);
+        ArgumentNullException.ThrowIfNull(changed);
+    }
+
+    private IDisposable StartFollow(FollowerRun follower)
+    {
+        try
+        {
+            Enqueue(follower);
+        }
+        catch
+        {
+            follower.Dispose();
+            throw;
+        }
+
+        return follower;
     }
 
     private sealed class ActionRun(RunQueue queue, Action action, int order) : Run
@@ -287,6 +528,37 @@ public sealed class RunLoop
     /// Gets the changes that lead to the last run of <see cref="Run"/>, in their order.
     /// </summary>
     public IReadOnlyList<RunLoopStep> Steps { get; }
+
+    /// <summary>Follows the changes backwards from a run, until a run comes a second time.</summary>
+    internal static RunLoop Create(Run last, Queue<(Run Reader, RunInvalidation Invalidation)>? recorded)
+    {
+        var steps = new List<RunLoopStep>();
+        if (recorded is { Count: > 0 })
+        {
+            var causes = recorded.ToArray();
+            var reader = last;
+            for (var i = causes.Length - 1; i >= 0; i--)
+            {
+                if (!ReferenceEquals(causes[i].Reader, reader))
+                {
+                    continue;
+                }
+
+                var writer = causes[i].Invalidation.Writer!;
+                steps.Add(new RunLoopStep(causes[i].Invalidation.Source, writer, reader));
+                if (ReferenceEquals(writer, last) || steps.Exists(step => ReferenceEquals(step.Reader, writer)))
+                {
+                    break;
+                }
+
+                reader = writer;
+            }
+
+            steps.Reverse();
+        }
+
+        return new RunLoop(last, steps);
+    }
 
     /// <summary>
     /// Describes the loop, with one line for each step.

@@ -11,8 +11,28 @@ public class DispatcherBenchmarks
     private const int Count = 1_000;
 
     private readonly Loop _loop = new();
+    private readonly Loop _followLoop = new();
     private readonly LiveState<int> _live = new(0);
+    private readonly State<int> _followed = new(0);
+    private IDisposable? _follower;
     private int _value;
+    private int _seen;
+
+    [GlobalSetup(Target = nameof(FollowChange))]
+    public void SetupFollow()
+    {
+        _followLoop.StartLoop();
+        _follower = _followLoop.Dispatcher!.Follow(() => _followed.Value, value => _seen = value);
+        _followLoop.RunTurn();
+    }
+
+    [GlobalCleanup(Target = nameof(FollowChange))]
+    public void CleanupFollow()
+    {
+        _follower?.Dispose();
+        _follower = null;
+        _followLoop.StopLoop();
+    }
 
     [Benchmark(OperationsPerInvoke = Count)]
     public void PostAndRun()
@@ -28,8 +48,26 @@ public class DispatcherBenchmarks
     [Benchmark]
     public void SetLiveState() => _live.Set(++_value);
 
+    [Benchmark(OperationsPerInvoke = Count)]
+    public int FollowChange()
+    {
+        for (var i = 0; i < Count; i++)
+        {
+            _followed.Value = ++_value;
+            _followLoop.RunTurn();
+        }
+
+        return _seen;
+    }
+
     private sealed class Loop : DispatcherHost
     {
+        public void StartLoop() => Start();
+
+        public void StopLoop() => Stop();
+
+        public void RunTurn() => RunPosted();
+
         public void Turn()
         {
             Start();

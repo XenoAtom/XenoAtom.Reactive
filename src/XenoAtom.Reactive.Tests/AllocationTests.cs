@@ -146,6 +146,39 @@ public sealed class AllocationTests
         });
     }
 
+    [TestMethod]
+    public void Follower_AndCanWrite_AllocateNothing() => TestLoop.Run(static loop =>
+    {
+        var dispatcher = loop.Dispatcher!;
+        var (state, service, slider) = (new State<int>(0), new Service { Limit = 1 }, new Slider { Value = 1 });
+        slider.Bind.Value.BindTo(service.Bind.Limit);
+        var sum = 0.0;
+
+        using var fromFunc = dispatcher.Follow(() => state.Value, value => sum += value);
+        using var fromBinding = dispatcher.Follow(service.Bind.Limit, value => sum += value);
+        using var fromSource = dispatcher.Follow((Source<double>)slider.Bind.Value, value => sum += value);
+
+        var queue = new RunQueue();
+        using var queued = queue.Follow(() => state.Value, value => sum += value);
+
+        loop.Turn();
+        queue.Flush();
+
+        AssertAllocatesNothing(i =>
+        {
+            state.Value = i;
+            service.Limit = i;
+            loop.Turn();
+            queue.Flush();
+            if (slider.Bind.Value.CanWrite && ((Binding)slider.Bind.Value).CanWrite)
+            {
+                slider.Bind.Value.TrySetValue(i + 0.5);
+            }
+        });
+
+        Assert.IsGreaterThan(0, sum);
+    });
+
     private static void AssertAllocatesNothing(Action<int> action)
     {
         for (var i = 1; i < 200; i++)

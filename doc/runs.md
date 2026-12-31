@@ -47,6 +47,8 @@ Measure Label does not settle:
 
 An exception of a run comes out of `Flush`. The other runs stay in the queue, and the run is tried again when something that it has read has changed.
 
+`queue.Follow(read, changed)` follows a value in the queue instead of on a [`Dispatcher`](dispatcher.md#following-a-value): `read` runs at its `order` during `Flush`, and `changed` runs outside of runs whenever the value is another one, with the same `MaxRounds` and `LoopDetected`.
+
 ## Runs of your own
 
 Derive from `Run` for a run that knows its control:

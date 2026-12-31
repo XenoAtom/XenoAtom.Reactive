@@ -75,6 +75,8 @@ NativeAOT compiles generic code again for each value type. So the library keeps 
 
 A property with a type that another property has too adds about 0.9 KB. This is for .NET 11 on macOS with Arm64.
 
+A `Follow<T>` shares its scheduling, loop detection and disposal in a non-generic base (`FollowerRun`), so only reading, comparing and invoking the callback are generic per value type. On .NET 11 with Windows x64, adding a new `State<T>` together with a `dispatcher.Follow` adds about 3.6 KB for an enum and 4.8 KB for a 16-byte struct, and steady-state changes allocate 0 bytes.
+
 `eng/native/size.sh` measures this for programs that it writes itself, and fails above a limit. Run it after a change of generic code. Three things make a method another one for each type, so that the compiler cannot share it:
 
 - It contains the type itself, for example in a cast.

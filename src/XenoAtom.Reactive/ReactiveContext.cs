@@ -55,8 +55,14 @@ internal sealed class ReactiveContext
     /// <summary>The object with a property that gets a value of its own in the place of its source. The listener was told about it before.</summary>
     public object? LeavingOwner;
 
-    /// <summary>The number of this property.</summary>
+    /// <summary>The number of the property.</summary>
     public int LeavingId;
+
+    /// <summary>The dispatcher follower whose callback is running on this thread, or <see langword="null"/>.</summary>
+    public FollowerRun? ActiveDispatcherFollower;
+
+    /// <summary>The queue follower whose callback is running on this thread, or <see langword="null"/>.</summary>
+    public FollowerRun? ActiveQueueFollower;
 
     /// <summary>Counts the runs of this thread. It tells what a run has created: everything with a number between its start and now.</summary>
     public long Clock;

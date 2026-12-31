@@ -86,6 +86,13 @@ public readonly unsafe struct PostedAction
         static void Publish(object action, object? value) => ((ILiveValue)value!).Publish();
     }
 
+    internal static PostedAction CreateFollower(FollowerRun follower)
+    {
+        return new PostedAction(&RunFollower, FollowerUpdate.Marker, follower, context: null);
+
+        static void RunFollower(object action, object? follower) => ((FollowerRun)follower!).RunInTurn();
+    }
+
     internal PostedAction WithContext(object? context) => new(_invoke, _action, _state, context);
 
     /// <summary>Ends an action that somebody waits for on this run of the host, which is over.</summary>
@@ -103,6 +110,10 @@ public readonly unsafe struct PostedAction
                 ThreadPool.QueueUserWorkItem(static posted => posted.Callback(posted.State), (Callback: callback, State: _state), preferLocal: false);
                 return true;
 
+            case var action when ReferenceEquals(action, FollowerUpdate.Marker):
+                ((FollowerRun)_state!).Abandon();
+                return true;
+
             default:
                 return false;
         }
@@ -118,6 +129,12 @@ internal interface ILiveValue
 
 /// <summary>Stands in a <see cref="PostedAction"/> for the action that publishes an <see cref="ILiveValue"/>.</summary>
 internal static class LiveUpdate
+{
+    public static readonly object Marker = new();
+}
+
+/// <summary>Stands in a <see cref="PostedAction"/> for one turn of a <see cref="FollowerRun"/>.</summary>
+internal static class FollowerUpdate
 {
     public static readonly object Marker = new();
 }

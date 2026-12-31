@@ -243,8 +243,12 @@ public abstract class DispatcherHost
     /// <param name="action">The action.</param>
     /// <param name="dispatcher">The dispatcher that has to run for this action, or <see langword="null"/> when it can wait for the next start.</param>
     /// <returns><see langword="false"/> when the dispatcher does not run.</returns>
-    internal bool TryPost(PostedAction action, Dispatcher? dispatcher)
+    internal bool TryPost(PostedAction action, Dispatcher? dispatcher) => TryPost(action, dispatcher, out _);
+
+    /// <summary>Adds an action to the queue, and reports whether it was added before waking the loop.</summary>
+    internal bool TryPost(PostedAction action, Dispatcher? dispatcher, out bool enqueued)
     {
+        enqueued = false;
         if (GetPostContext() is { } context)
         {
             action = action.WithContext(context);
@@ -261,6 +265,7 @@ public abstract class DispatcherHost
             needsWake = _posted.Count == 0 || _hasFailedToWake;
             _hasFailedToWake = false;
             _posted.Add(action);
+            enqueued = true;
         }
 
         if (needsWake)

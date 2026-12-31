@@ -86,9 +86,64 @@ protected override void Run(PostedAction action)
 }
 ```
 
-- The value posts nothing more until its update has run, however often it is written. Then the last value counts.
+- The value posts nothing more until its update has run, however often another thread writes the value, and the action brings the last one.
 - Run what was kept before an action that was posted later. This action may expect the new value.
 - An update that is kept when the host stops can be forgotten.
+
+## Following a value
+
+When a model has to react each time a value changes, such as saving a setting or loading a folder, use `Follow`:
+
+```csharp
+using var follower = dispatcher.Follow(() => settings.Folder, folder => Load(folder));
+```
+
+You can also pass a `Binding<T>`, a `Source<T>`, or an `IEqualityComparer<T>` in the place of the default comparer:
+
+```csharp
+using var limit = dispatcher.Follow(service.Bind.Limit, value => Save(value));
+using var search = dispatcher.Follow(() => query.Value, RunSearch, StringComparer.OrdinalIgnoreCase);
+```
+
+- The callback runs in the next turn with the first value, and then with each value that is another one. Several changes in one turn give one call with the last value. A constant `Source<T>` calls it once.
+- The read function must only read, like a `Computed<T>`. What the callback reads is not followed. It runs outside of runs, so it may write any value, including the one that it follows.
+- A follower that keeps running from changes made by followers stops after `MaxRounds` (by default 8) rounds in one propagation wave and raises `LoopDetected`, until another change arrives. Acyclic chains of distinct followers are not limited. Deferred writes such as `LiveState<T>.Set` or writes made by a `LoopDetected` handler start a new update.
+- An exception of the read, comparer or callback comes out of `RunPosted()`, like one of a posted action. The follower goes on with the next change.
+- `Dispose()` ends it at any time, also inside the callback and with a call already posted. No call comes after that, and it keeps nothing alive.
+- **Lifetime:** like a `Run`, a follower that nobody holds or disposes stays alive as long as at least one value that it has read, and is collected together with its values when nothing else holds them. A follower of a constant `Source<T>` is collected after its single call.
+- **Host lifecycle and threads:** `Follow` and `Dispose` follow the thread rules and throw from another thread. `Follow` throws when no host runs on the dispatcher (before `Start()` or after `Stop()`). When the host stops, a pending call is abandoned and never runs in a later start, and later changes to the followed values do not throw.
+- A [`RunQueue`](runs.md#runqueue) also has `Follow`, with an optional `order`, for hosts and tests that run followers with `Flush()`.
+
+To start asynchronous work on each change and cancel the previous work before starting the next:
+
+```csharp
+CancellationTokenSource? pending = null;
+using var follower = dispatcher.Follow(() => settings.Folder, folder =>
+{
+    pending?.Cancel();
+    pending?.Dispose();
+    var cancel = pending = new CancellationTokenSource();
+    _ = LoadAsync(folder, cancel.Token);
+});
+
+async Task LoadAsync(string folder, CancellationToken token)
+{
+    try
+    {
+        var items = await ReadFolderAsync(folder, token);
+        if (!token.IsCancellationRequested)
+        {
+            entries.Clear();
+            entries.AddRange(items);
+        }
+    }
+    catch (OperationCanceledException) when (token.IsCancellationRequested)
+    {
+    }
+}
+```
+
+Cancel and dispose `pending` when disposing the follower.
 
 ## Threads
 

@@ -242,6 +242,9 @@ public abstract class Run : DispatcherObject, IDisposable
         }
     }
 
+    /// <summary>Clears the invalid bit when posting to a host failed before the run was enqueued.</summary>
+    internal void ClearInvalid() => _states &= ~States.Invalid;
+
     /// <summary>Remembers that the run has read something for which it has no link.</summary>
     internal void AddUnrecordedRead() => _states |= States.HasUnrecordedReads;
 
@@ -701,7 +704,7 @@ public abstract class Run : DispatcherObject, IDisposable
             if (run.IsPure)
             {
                 throw new InvalidOperationException(
-                    $"{Written()} is written in {run}, which must only read. {(run is ComputedRun ? "Compute the value from others, and write in an event handler or in a run." : "Write it in an earlier run.")}");
+                    $"{Written()} is written in {run}, which must only read. {(run is ComputedRun ? "Compute the value from others, and write in an event handler or in a run." : run is FollowerRun ? "Read the value in the first function, and write in the second one." : "Write it in an earlier run.")}");
             }
 
             if (!isCorrected && source is not null && run.HasReadInThisRun(source, id))
