@@ -108,7 +108,7 @@ internal static class BindableWriter
         writer.Line("/// <summary>Gets the bindable properties of this object as bindings.</summary>");
         writer.Line($"public {hides}{Names.Bindings} {Names.Bind} => new(this);");
         writer.Line();
-        writer.Line("/// <summary>The bindable properties of an object as bindings.</summary>");
+        writer.Line("/// <summary>The bindable properties of an object as bindings: one ties a property to another one, or goes to a control that shows and changes the value.</summary>");
         writer.Line($"public {hides}readonly struct {Names.Bindings}");
         writer.Open();
         writer.Line($"private readonly {type.FullName} {Names.Owner};");

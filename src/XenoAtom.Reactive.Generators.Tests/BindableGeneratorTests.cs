@@ -93,7 +93,7 @@ public sealed class BindableGeneratorTests
                 /// <summary>Gets the bindable properties of this object as bindings.</summary>
                 public Bindings Bind => new(this);
 
-                /// <summary>The bindable properties of an object as bindings.</summary>
+                /// <summary>The bindable properties of an object as bindings: one ties a property to another one, or goes to a control that shows and changes the value.</summary>
                 public readonly struct Bindings
                 {
                     private readonly global::C __owner;
