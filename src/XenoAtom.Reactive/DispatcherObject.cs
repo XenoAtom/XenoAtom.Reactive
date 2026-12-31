@@ -117,7 +117,12 @@ public abstract class DispatcherObject
     /// Frees this object from a dispatcher. Nothing happens when it belongs to another one.
     /// </summary>
     /// <param name="dispatcher">The dispatcher.</param>
-    protected internal void Release(Dispatcher dispatcher) => Interlocked.CompareExchange(ref _owner, Unowned, dispatcher);
+    /// <exception cref="ArgumentNullException"><paramref name="dispatcher"/> is <see langword="null"/>.</exception>
+    protected internal void Release(Dispatcher dispatcher)
+    {
+        ArgumentNullException.ThrowIfNull(dispatcher);
+        Interlocked.CompareExchange(ref _owner, Unowned, dispatcher);
+    }
 
     /// <summary>
     /// Sets the owner of this object without any check, such as <see cref="Unowned"/> in a constructor.

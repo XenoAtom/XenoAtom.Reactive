@@ -85,6 +85,7 @@ public sealed class State<T> : ReactiveValue
     /// Gets the text of the value. A run that calls it depends on the value.
     /// </summary>
     /// <returns>The text.</returns>
+    /// <exception cref="InvalidOperationException">The state belongs to another thread.</exception>
     public override string? ToString()
     {
         TrackRead();

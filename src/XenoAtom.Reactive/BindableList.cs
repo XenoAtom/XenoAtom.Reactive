@@ -176,6 +176,7 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     /// <inheritdoc cref="this[int]" path="/exception[@cref='InvalidOperationException']"/>
     public void Insert(int index, T item)
     {
+        VerifyAccess();
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)index, (uint)_items.Count, nameof(index));
         var context = BeginChange();
         CallOnAdding(item);
@@ -285,6 +286,9 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
     public int IndexOf(T item) => (int)Read().IndexOf(item);
 
     /// <inheritdoc/>
+    /// <exception cref="ArgumentNullException"><paramref name="array"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="arrayIndex"/> is negative.</exception>
+    /// <exception cref="ArgumentException">The destination array is not large enough.</exception>
     /// <exception cref="InvalidOperationException">The list belongs to another thread.</exception>
     public void CopyTo(T[] array, int arrayIndex)
     {
@@ -594,15 +598,22 @@ public class BindableList<T> : ReactiveValue, IList<T>, IReadOnlyList<T>
         public bool MoveNext()
         {
             var list = _list;
-            if (_version != list.Entry.Version)
-            {
-                ThrowChanged();
-            }
-
-            if ((uint)_index < (uint)list._items.Count)
+            if (list is not null && _version == list.Entry.Version && (uint)_index < (uint)list._items.Count)
             {
                 _current = list._items.UnsafeGetRefAt(_index++);
                 return true;
+            }
+
+            return MoveNextRare();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool MoveNextRare()
+        {
+            var list = _list;
+            if (list is not null && _version != list.Entry.Version)
+            {
+                ThrowChanged();
             }
 
             _current = default!;

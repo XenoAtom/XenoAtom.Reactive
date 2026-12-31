@@ -57,6 +57,7 @@ public readonly struct Source<T>
     /// Gets the value now. The current run depends on it when it can change.
     /// </summary>
     /// <returns>The value.</returns>
+    /// <exception cref="InvalidOperationException">The source belongs to another thread, or a computed value reads itself.</exception>
     public T GetValue() => IsConstant ? _value : Binding.GetValue();
 
     /// <summary>

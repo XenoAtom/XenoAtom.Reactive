@@ -142,6 +142,7 @@ public sealed partial class OwnershipTests
             control.Release(first.Dispatcher!);
             Assert.IsTrue(control.CheckAccess());
             Assert.IsTrue(control.TryAcquire(second.Dispatcher!));
+            Assert.ThrowsExactly<ArgumentNullException>(() => control.Release(null!));
         }));
         first.Stop();
     }

@@ -145,6 +145,7 @@ public sealed class AsyncState<T> : IDisposable
     /// Gets the text of the value. A run that calls it depends on the value.
     /// </summary>
     /// <returns>The text.</returns>
+    /// <exception cref="InvalidOperationException">The value belongs to another thread.</exception>
     public override string? ToString() => Value.Value?.ToString();
 
     private void Start(ReactiveContext context)

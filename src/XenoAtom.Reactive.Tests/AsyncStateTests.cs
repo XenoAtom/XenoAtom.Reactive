@@ -505,8 +505,20 @@ public sealed class AsyncStateTests
         var nothing = new AsyncState<string?>(static _ => Task.FromResult<string?>(null)).Value;
         Assert.IsTrue(nothing.TryGetValue(out var text));
         Assert.IsNull(text);
-        Assert.IsFalse(default(AsyncValue<string?>).TryGetValue(out _));
         Assert.AreEqual("Loading", Loading.Instance.ToString());
+
+        // default(AsyncValue<T>) is Loading, never an invalid fourth state.
+        AsyncValue<string> defaultString = default;
+        Assert.IsTrue(defaultString.IsLoading);
+        Assert.AreSame(Loading.Instance, defaultString.Value);
+        Assert.IsNull(defaultString.Error);
+        Assert.IsFalse(defaultString.TryGetValue(out _));
+        Assert.AreEqual("loading", Describe(defaultString));
+        Assert.IsTrue(defaultString == new AsyncValue<string>(Loading.Instance));
+        Assert.IsFalse(defaultString != new AsyncValue<string>(Loading.Instance));
+        Assert.AreEqual(defaultString.GetHashCode(), new AsyncValue<string>(Loading.Instance).GetHashCode());
+        Assert.IsTrue(number == (AsyncValue<int>)5);
+        Assert.IsTrue(number != loading);
     }
 
     /// <summary>Creates a value whose loads the test ends itself.</summary>

@@ -110,6 +110,8 @@ public sealed class Computed<T> : ReactiveValue
     /// Gets the text of the value. A run that calls it depends on the value.
     /// </summary>
     /// <returns>The text.</returns>
+    /// <inheritdoc cref="Value" path="/remarks"/>
+    /// <inheritdoc cref="Value" path="/exception"/>
     public override string? ToString() => Value?.ToString();
 
     internal override BindingAccessor GetAccessor() => Accessor.Instance;
@@ -209,7 +211,6 @@ internal abstract class ComputedRun : Run
 
     public sealed override bool IsPure => true;
 
-    /// <summary>Gets the value that this run computes.</summary>
     /// <summary>Gets the function that computes the value.</summary>
     public abstract Delegate Compute { get; }
 

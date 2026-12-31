@@ -130,4 +130,4 @@ var text = log.Value.Value switch
 if (log.Value.TryGetValue(out var result)) { /* ... */ }
 ```
 
-A `switch` looks at the type of the object. When the value itself can be an exception, as in an `AsyncState<object>`, use `Error` and `TryGetValue`, which know the case. `TryGetValue` also returns `true` when the result is `null`.
+A `switch` looks at the type of the object. When the value itself can be an exception, as in an `AsyncState<object>`, use `Error` and `TryGetValue`, which know the case. `TryGetValue` also returns `true` when the result is `null`. The default value of `AsyncValue<T>` is `Loading`.

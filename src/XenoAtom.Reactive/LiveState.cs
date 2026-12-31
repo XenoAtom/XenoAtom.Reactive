@@ -109,20 +109,28 @@ public sealed class LiveState<T> : ReactiveValue, ILiveValue
     }
 
     /// <summary>
-    /// Gets a source that follows the value.
+    /// Gets a binding that reads the value. It is read-only.
     /// </summary>
     /// <param name="state">The state.</param>
     /// <exception cref="ArgumentNullException"><paramref name="state"/> is <see langword="null"/>.</exception>
-    public static implicit operator Source<T>(LiveState<T> state)
+    public static implicit operator Binding<T>(LiveState<T> state)
     {
         ArgumentNullException.ThrowIfNull(state);
         return new Binding<T>(state, Accessor.Instance);
     }
 
     /// <summary>
+    /// Gets a source that follows the value.
+    /// </summary>
+    /// <param name="state">The state.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="state"/> is <see langword="null"/>.</exception>
+    public static implicit operator Source<T>(LiveState<T> state) => (Binding<T>)state;
+
+    /// <summary>
     /// Gets the text of the value. A run that calls it depends on the value.
     /// </summary>
     /// <returns>The text.</returns>
+    /// <exception cref="InvalidOperationException">The reads belong to another thread.</exception>
     public override string? ToString() => Value?.ToString();
 
     internal override BindingAccessor GetAccessor() => Accessor.Instance;

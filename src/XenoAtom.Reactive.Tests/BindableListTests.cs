@@ -601,6 +601,18 @@ public sealed class BindableListTests
             }
         });
         Assert.AreEqual(0, list.Count);
+
+        // default(Enumerator) is safely empty.
+        var empty = default(BindableList<int>.Enumerator);
+        Assert.IsFalse(empty.MoveNext());
+
+        // Insert checks the thread before checking the index.
+        TestLoop.Run(static loop =>
+        {
+            var owned = new BindableList<int> { 1 };
+            new TestRun(() => _ = owned.Count).Update();
+            TestLoop.OnOtherThread(() => Assert.ThrowsExactly<InvalidOperationException>(() => owned.Insert(-1, 2)));
+        });
     }
 
     private sealed class Hooks : BindableList<string>
