@@ -469,6 +469,148 @@ public sealed class BindablePropertyTests
         circle.Radius = 3;
         Assert.IsTrue(radius.IsInvalid);
     }
+
+    [TestMethod]
+    public void CanWrite_AndTrySetValue_CoverChainsComputedOverrideReadOnlyEmptyAndThreads()
+    {
+        var (first, second, third, state) = (new Slider { Value = 1 }, new Slider { Value = 2 }, new Slider { Value = 3 }, new State<double>(4));
+        var computed = new Computed<double>(() => state.Value * 2);
+        var live = new LiveState<double>(5);
+        var readOnly = new ReadOnlyModel(10);
+
+        // Own writable property: does not allocate a BindableTable.
+        Assert.IsTrue(first.Bind.Value.CanWrite);
+        Assert.IsTrue(((Binding)first.Bind.Value).CanWrite);
+        Assert.IsFalse(((Binding)first.Bind.Value).IsReadOnly);
+        Assert.IsFalse(((Binding)first.Bind.Value).IsBound);
+        Assert.IsFalse(((BindableProperty<double>)first.Bind.Value.Accessor).HasTable(first));
+        Assert.IsTrue(first.Bind.Value.TrySetValue(11));
+        Assert.AreEqual(11, first.Value);
+
+        // Chain of several writable bindings ending in own value, then in State<T>.
+        first.Bind.Value.BindTo(second.Bind.Value);
+        second.Bind.Value.BindTo(third.Bind.Value);
+        Assert.IsTrue(first.Bind.Value.CanWrite);
+        Assert.IsTrue(((Binding)first.Bind.Value).CanWrite);
+        Assert.IsTrue(((Binding)first.Bind.Value).IsBound);
+        Assert.IsTrue(first.Bind.Value.TrySetValue(12));
+        Assert.AreEqual(12, third.Value);
+
+        third.Bind.Value.BindTo(state);
+        Assert.IsTrue(first.Bind.Value.CanWrite);
+        Assert.IsTrue(first.Bind.Value.TrySetValue(13));
+        Assert.AreEqual(13, state.Value);
+
+        // Computed value directly and through a chain.
+        third.Bind.Value.BindTo(computed);
+        Assert.IsFalse(first.Bind.Value.CanWrite);
+        Assert.IsFalse(((Binding)first.Bind.Value).CanWrite);
+        Assert.IsFalse(first.Bind.Value.IsReadOnly);
+        Assert.IsFalse(((Binding<double>)computed).CanWrite);
+        Assert.IsFalse(first.Bind.Value.TrySetValue(99));
+        Assert.AreEqual(26, first.Value);
+
+        // LiveState<T> directly and through a chain.
+        third.Bind.Value.BindTo(live);
+        Assert.IsFalse(first.Bind.Value.CanWrite);
+        Assert.IsFalse(((Binding<double>)live).CanWrite);
+        Assert.IsTrue(((Binding<double>)live).IsReadOnly);
+        Assert.IsFalse(first.Bind.Value.TrySetValue(99));
+        Assert.AreEqual(5, first.Value);
+
+        // Override on a bound read-only chain makes it writable again, and Restore returns it to false.
+        third.Bind.Value.BindTo(computed);
+        Assert.IsFalse(first.Bind.Value.CanWrite);
+        var propertyOverride = Inspection.ReactiveInspector.Override(second.Bind.Value, 50);
+        Assert.IsTrue(first.Bind.Value.CanWrite);
+        Assert.IsTrue(((Binding)first.Bind.Value).CanWrite);
+        Assert.IsTrue(first.Bind.Value.TrySetValue(55));
+        Assert.AreEqual(55, first.Value);
+        propertyOverride.Restore();
+        Assert.IsFalse(first.Bind.Value.CanWrite);
+
+        // Property without a public setter (private set and init), directly and at the end of a chain.
+        Assert.IsTrue(readOnly.Bind.Secret.IsReadOnly);
+        Assert.IsTrue(((Binding)readOnly.Bind.Secret).IsReadOnly);
+        Assert.IsFalse(readOnly.Bind.Secret.CanWrite);
+        Assert.IsFalse(((Binding)readOnly.Bind.Secret).CanWrite);
+        Assert.IsFalse(readOnly.Bind.Secret.TrySetValue(99));
+        Assert.AreEqual(10, readOnly.Secret);
+
+        Assert.IsTrue(readOnly.Bind.Fixed.IsReadOnly);
+        Assert.IsFalse(readOnly.Bind.Fixed.CanWrite);
+        Assert.IsFalse(readOnly.Bind.Fixed.TrySetValue(99));
+
+        third.Bind.Value.BindTo(readOnly.Bind.Secret);
+        Assert.IsFalse(first.Bind.Value.CanWrite);
+        Assert.IsFalse(first.Bind.Value.TrySetValue(99));
+
+        // Empty binding throws InvalidOperationException.
+        Assert.ThrowsExactly<InvalidOperationException>(static () => _ = default(Binding).CanWrite);
+        Assert.ThrowsExactly<InvalidOperationException>(static () => _ = default(Binding).IsReadOnly);
+        Assert.ThrowsExactly<InvalidOperationException>(static () => _ = default(Binding).IsBound);
+        Assert.ThrowsExactly<InvalidOperationException>(static () => _ = default(Binding<double>).CanWrite);
+        Assert.ThrowsExactly<InvalidOperationException>(static () => default(Binding<double>).TrySetValue(1));
+
+        // Wrong thread throws on the owner and on any object in the bound chain, including non-property DispatcherObject bindings.
+        TestLoop.Run(static loop =>
+        {
+            var owned = new Slider { Value = 1 };
+            var free = new Slider { Value = 2 };
+            var ownedState = new State<int>(1);
+            var ownedComputed = new Computed<int>(() => ownedState.Value * 2);
+            var ownedLive = new LiveState<int>(3);
+            free.Bind.Value.BindTo(owned.Bind.Value);
+            new TestRun(() => _ = owned.Value + ownedComputed.Value + ownedLive.Value).Update();
+            TestLoop.OnOtherThread(() =>
+            {
+                Assert.ThrowsExactly<InvalidOperationException>(() => _ = owned.Bind.Value.CanWrite);
+                Assert.ThrowsExactly<InvalidOperationException>(() => _ = ((Binding)owned.Bind.Value).CanWrite);
+                Assert.ThrowsExactly<InvalidOperationException>(() => _ = ((Binding)owned.Bind.Value).IsBound);
+                Assert.ThrowsExactly<InvalidOperationException>(() => _ = ((Binding<int>)ownedState).IsBound);
+                Assert.ThrowsExactly<InvalidOperationException>(() => _ = ((Binding)(Binding<int>)ownedState).IsBound);
+                Assert.ThrowsExactly<InvalidOperationException>(() => _ = ((Binding<int>)ownedComputed).IsBound);
+                Assert.ThrowsExactly<InvalidOperationException>(() => _ = ((Binding<int>)ownedLive).IsBound);
+                Assert.ThrowsExactly<InvalidOperationException>(() => _ = free.Bind.Value.CanWrite);
+                Assert.ThrowsExactly<InvalidOperationException>(() => owned.Bind.Value.TrySetValue(3));
+                Assert.ThrowsExactly<InvalidOperationException>(() => free.Bind.Value.TrySetValue(3));
+            });
+        });
+    }
+
+    [TestMethod]
+    public void CanWrite_DoesNotTrackDependencies_AndAllowsImmediateWriteInARun()
+    {
+        var slider = new Slider { Value = 1 };
+        var state = new State<double>(2);
+        var computed = new Computed<double>(() => state.Value * 2);
+
+        // Asking CanWrite in a run does not make the run depend on the property, and allows writing right after.
+        var canWrite = false;
+        var run = new TestRun(() =>
+        {
+            canWrite = slider.Bind.Value.CanWrite;
+            if (canWrite)
+            {
+                slider.Bind.Value.TrySetValue(5);
+            }
+        });
+        run.Update();
+        Assert.IsTrue(canWrite);
+        Assert.AreEqual(5, slider.Value);
+        Assert.IsEmpty(Inspection.ReactiveInspector.GetReads(run));
+
+        // Binding the property to something else does not wake a run that only asked CanWrite.
+        slider.Bind.Value.BindTo(computed);
+        Assert.IsFalse(run.IsInvalid);
+
+        // TrySetValue still respects write rules (e.g., pure run throws when writable).
+        var pure = new TestRun(() => slider.Bind.Value.TrySetValue(1)) { IsPureRun = true };
+        pure.Update(); // false because bound to computed: does not write, does not throw.
+        slider.Bind.Value.Unbind();
+        pure.Invalidate();
+        Assert.ThrowsExactly<InvalidOperationException>(() => pure.Update());
+    }
 }
 
 public sealed partial class Service
@@ -517,4 +659,17 @@ public sealed partial class AlwaysEqual : DispatcherObject
     public override bool Equals(object? obj) => obj is AlwaysEqual;
 
     public override int GetHashCode() => 1;
+}
+
+public sealed partial class ReadOnlyModel
+{
+    public ReadOnlyModel(double value)
+    {
+        Secret = value;
+        Fixed = value;
+    }
+
+    [Bindable] public partial double Secret { get; private set; }
+
+    [Bindable] public partial double Fixed { get; init; }
 }

@@ -24,7 +24,7 @@ limit.SetValue(300);
 var value = limit.GetValue();
 ```
 
-A `State<T>` and a `Computed<T>` convert to a binding too. The one of a computed value is read-only.
+A `State<T>`, a `Computed<T>` and a `LiveState<T>` convert to a binding too. The ones of a computed value and a live state are read-only.
 
 `BindTo` makes a property follow another one:
 
@@ -38,6 +38,19 @@ slider.Bind.Value.Unbind();      // the slider keeps 100
 There is no copy: a property that follows another one has no value of its own. Both are the same at any time, and nothing has to be brought from one to the other. The source does not know the target, so a control that is gone needs no `Unbind`.
 
 A write throws when the source is read-only. A property cannot follow itself, not through others either.
+
+`IsReadOnly` says whether the property itself can only be read through this binding. To ask whether a write succeeds, also when the property follows another value such as a `Computed<T>`, use `CanWrite`, or `TrySetValue` to write only when it can:
+
+```csharp
+if (slider.Bind.Value.CanWrite)
+{
+    slider.Bind.Value.SetValue(200);
+}
+
+slider.Bind.Value.TrySetValue(200);
+```
+
+Asking `CanWrite` or `IsBound` does not make the current run depend on the property, so a run can check it before writing and does not run again when the property is bound to something else unless it also reads the property.
 
 ## Source
 

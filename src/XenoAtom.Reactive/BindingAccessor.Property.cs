@@ -47,7 +47,33 @@ public abstract partial class BindingAccessor
     internal bool HasEntry(object owner) => _storage!(owner).HasEntry(owner, Id);
 
     /// <summary>Gets a value indicating whether a property follows another one. Anything else follows nothing.</summary>
-    internal bool IsBound(object owner) => !GetBoundSource(owner).IsEmpty;
+    internal bool IsBound(object owner)
+    {
+        (owner as DispatcherObject)?.VerifyAccess();
+        return !GetBoundSource(owner).IsEmpty;
+    }
+
+    /// <summary>Gets a value indicating whether a write through this binding is allowed by the binding and its source chain.</summary>
+    internal bool CanWrite(object owner)
+    {
+        var current = Binding.Create(owner, this);
+        while (true)
+        {
+            (current.Owner as DispatcherObject)?.VerifyAccess();
+            var next = current.Accessor.GetBoundSource(current.Owner);
+            if (current.Accessor.IsReadOnly)
+            {
+                return false;
+            }
+
+            if (next.IsEmpty)
+            {
+                return true;
+            }
+
+            current = next;
+        }
+    }
 
     /// <summary>Gets what a property follows. It is empty when it follows nothing.</summary>
     internal Binding GetBoundSource(object owner)

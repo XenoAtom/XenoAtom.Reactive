@@ -39,7 +39,8 @@ public abstract partial class BindingAccessor
     public string Name => _name ?? "Value";
 
     /// <summary>
-    /// Gets a value indicating whether the property can only be read through a binding.
+    /// Gets a value indicating whether the property itself can only be read through a binding. To ask whether a write succeeds, also when
+    /// the property follows another value, see <see cref="Binding.CanWrite"/>.
     /// </summary>
     public bool IsReadOnly { get; }
 

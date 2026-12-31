@@ -43,6 +43,33 @@ public readonly struct Binding : IEquatable<Binding>
     public bool IsEmpty => Accessor is null;
 
     /// <summary>
+    /// Gets a value indicating whether the property itself can only be read through this binding. To ask whether this binding and the
+    /// value it follows are writable, see <see cref="CanWrite"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The binding is empty.</exception>
+    public bool IsReadOnly => GetAccessor().IsReadOnly;
+
+    /// <summary>
+    /// Gets a value indicating whether the property follows another one, see <see cref="Binding{T}.BindTo"/>. Asking this does not make the
+    /// current run depend on the property.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The binding is empty, or the object belongs to another thread.</exception>
+    public bool IsBound => GetAccessor().IsBound(Owner);
+
+    /// <summary>
+    /// Gets a value indicating whether this binding and the value that it follows, if any, are writable (not read-only).
+    /// </summary>
+    /// <remarks>
+    /// This checks the binding chain only, not the write rules of the current run or exceptions thrown by a custom accessor. Asking this
+    /// does not make the current run depend on the property, so a run can check it before writing and does not run again when the property
+    /// is bound to something else unless it also reads the property.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The binding is empty, or the object of the property, or of one that it follows, belongs to another thread.
+    /// </exception>
+    public bool CanWrite => GetAccessor().CanWrite(Owner);
+
+    /// <summary>
     /// Compares two bindings: they are equal for the same property of the same object.
     /// </summary>
     /// <param name="other">The other binding.</param>
@@ -76,6 +103,16 @@ public readonly struct Binding : IEquatable<Binding>
 
     /// <summary>Creates a binding of two values that were checked before. Both are <see langword="null"/> for an empty one.</summary>
     internal static Binding Create(object owner, BindingAccessor accessor) => new() { Owner = owner, Accessor = accessor };
+
+    private BindingAccessor GetAccessor()
+    {
+        if (Accessor is null)
+        {
+            ThrowEmpty();
+        }
+
+        return Accessor;
+    }
 
     /// <summary>Gets the accessor with the type of the property, which the caller knows. Without a cast, which has code for each type.</summary>
     internal BindingAccessor<T> GetAccessor<T>()
@@ -139,29 +176,48 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     public bool IsEmpty => Accessor is null;
 
     /// <summary>
-    /// Gets a value indicating whether the property can only be read through this binding.
+    /// Gets a value indicating whether the property itself can only be read through this binding. To ask whether this binding and the
+    /// value it follows are writable, see <see cref="CanWrite"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">The binding is empty.</exception>
     public bool IsReadOnly => GetAccessor().IsReadOnly;
 
     /// <summary>
-    /// Gets a value indicating whether the property follows another one, see <see cref="BindTo"/>.
+    /// Gets a value indicating whether the property follows another one, see <see cref="BindTo"/>. Asking this does not make the current
+    /// run depend on the property.
     /// </summary>
     /// <exception cref="InvalidOperationException">The binding is empty, or the object belongs to another thread.</exception>
     public bool IsBound => GetAccessor().IsBound(Owner);
 
     /// <summary>
+    /// Gets a value indicating whether this binding and the value that it follows, if any, are writable (not read-only).
+    /// </summary>
+    /// <remarks>
+    /// This checks the binding chain only, not the write rules of the current run or exceptions thrown by a custom accessor. Asking this
+    /// does not make the current run depend on the property, so a run can check it before writing and does not run again when the property
+    /// is bound to something else unless it also reads the property.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The binding is empty, or the object of the property, or of one that it follows, belongs to another thread.
+    /// </exception>
+    public bool CanWrite => GetAccessor().CanWrite(Owner);
+
+    /// <summary>
     /// Gets the value of the property. The current run depends on it.
     /// </summary>
     /// <returns>The value.</returns>
-    /// <exception cref="InvalidOperationException">The binding is empty, or the object belongs to another thread.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The binding is empty, the object belongs to another thread, or a computed value reads itself.
+    /// </exception>
     public T GetValue() => GetAccessor().GetValue(Owner);
 
     /// <summary>
     /// Gets the value of the property without making the current run depend on it.
     /// </summary>
     /// <returns>The value.</returns>
-    /// <exception cref="InvalidOperationException">The binding is empty, or the object belongs to another thread.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The binding is empty, the object belongs to another thread, or a computed value reads itself.
+    /// </exception>
     public T Peek()
     {
         T value = default!;
@@ -174,9 +230,30 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// </summary>
     /// <param name="value">The value.</param>
     /// <exception cref="InvalidOperationException">
-    /// The binding is empty or read-only, the object belongs to another thread, or the current run cannot write the property.
+    /// The binding is empty or read-only, the property follows a read-only source, the object belongs to another thread, or the current
+    /// run cannot write the property.
     /// </exception>
     public void SetValue(T value) => GetAccessor().SetValue(Owner, value);
+
+    /// <summary>
+    /// Sets the value of the property when <see cref="CanWrite"/> is <see langword="true"/>. Otherwise nothing happens.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <returns><see langword="true"/> when the value could be written, <see langword="false"/> when the property or what it follows is read-only.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The binding is empty, the object (or one that it follows) belongs to another thread, or the current run cannot write the property.
+    /// </exception>
+    public bool TrySetValue(T value)
+    {
+        var accessor = GetAccessor();
+        if (!accessor.CanWrite(Owner))
+        {
+            return false;
+        }
+
+        accessor.SetValue(Owner, value);
+        return true;
+    }
 
     /// <summary>
     /// Makes the property follow a source, in the place of its own value.
