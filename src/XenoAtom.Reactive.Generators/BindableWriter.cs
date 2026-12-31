@@ -105,10 +105,27 @@ internal static class BindableWriter
     private static void WriteBind(Writer writer, BindableTypeModel type, BindablePropertyModel[] properties, IEnumerable<InheritedPropertyModel> inherited)
     {
         var hides = type.HidesBind ? "new " : "";
-        writer.Line("/// <summary>Gets the bindable properties of this object as bindings.</summary>");
+        if (type.IsRecord)
+        {
+            writer.Line("/// <summary>Gets the bindable properties of this record as bindings, to pass one where a <see cref=\"global::XenoAtom.Reactive.Binding{T}\"/> or <see cref=\"global::XenoAtom.Reactive.Source{T}\"/> is expected.</summary>");
+        }
+        else
+        {
+            writer.Line("/// <summary>Gets the bindable properties of this object as bindings, to tie one to another or pass it where a <see cref=\"global::XenoAtom.Reactive.Binding{T}\"/> or <see cref=\"global::XenoAtom.Reactive.Source{T}\"/> is expected.</summary>");
+        }
+
         writer.Line($"public {hides}{Names.Bindings} {Names.Bind} => new(this);");
         writer.Line();
-        writer.Line("/// <summary>The bindable properties of an object as bindings: one ties a property to another one, or goes to a control that shows and changes the value.</summary>");
+        if (type.IsRecord)
+        {
+            writer.Line("/// <summary>The bindable properties of a record as bindings: read, write, or pass one as a <see cref=\"global::XenoAtom.Reactive.Binding{T}\"/> or <see cref=\"global::XenoAtom.Reactive.Source{T}\"/>.</summary>");
+        }
+        else
+        {
+            writer.Line("/// <summary>The bindable properties of an object as bindings: read, write, tie one to another with <see cref=\"global::XenoAtom.Reactive.Binding{T}.BindTo\"/>, or pass one to a control that shows and changes the value.</summary>");
+        }
+
+        writer.Line("/// <remarks>Get it from the <c>Bind</c> property of the object, such as <c>model.Bind.Property</c>.</remarks>");
         writer.Line($"public {hides}readonly struct {Names.Bindings}");
         writer.Open();
         writer.Line($"private readonly {type.FullName} {Names.Owner};");

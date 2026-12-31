@@ -90,10 +90,11 @@ public sealed class BindableGeneratorTests
                     set => this.__bindables.Write(this, 0, ref field, value);
                 }
 
-                /// <summary>Gets the bindable properties of this object as bindings.</summary>
+                /// <summary>Gets the bindable properties of this object as bindings, to tie one to another or pass it where a <see cref="global::XenoAtom.Reactive.Binding{T}"/> or <see cref="global::XenoAtom.Reactive.Source{T}"/> is expected.</summary>
                 public Bindings Bind => new(this);
 
-                /// <summary>The bindable properties of an object as bindings: one ties a property to another one, or goes to a control that shows and changes the value.</summary>
+                /// <summary>The bindable properties of an object as bindings: read, write, tie one to another with <see cref="global::XenoAtom.Reactive.Binding{T}.BindTo"/>, or pass one to a control that shows and changes the value.</summary>
+                /// <remarks>Get it from the <c>Bind</c> property of the object, such as <c>model.Bind.Property</c>.</remarks>
                 public readonly struct Bindings
                 {
                     private readonly global::C __owner;
