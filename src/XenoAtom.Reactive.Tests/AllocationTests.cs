@@ -152,9 +152,13 @@ public sealed class AllocationTests
         var dispatcher = loop.Dispatcher!;
         var (state, service, slider) = (new State<int>(0), new Service { Limit = 1 }, new Slider { Value = 1 });
         slider.Bind.Value.BindTo(service.Bind.Limit);
-        var sum = 0.0;
+        var (sum, calls) = (0.0, 0);
 
-        using var fromFunc = dispatcher.Follow(() => state.Value, value => sum += value);
+        using var fromFunc = dispatcher.Follow(() => state.Value, value =>
+        {
+            sum += value;
+            calls++;
+        });
         using var fromBinding = dispatcher.Follow(service.Bind.Limit, value => sum += value);
         using var fromSource = dispatcher.Follow((Source<double>)slider.Bind.Value, value => sum += value);
 
@@ -176,6 +180,8 @@ public sealed class AllocationTests
             }
         });
 
+        // The first value, and each change after it. A follower that has stopped would allocate nothing either.
+        Assert.AreEqual(state.Peek() + 1, calls);
         Assert.IsGreaterThan(0, sum);
     });
 

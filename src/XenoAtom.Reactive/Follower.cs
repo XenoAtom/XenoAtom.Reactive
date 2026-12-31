@@ -104,8 +104,9 @@ internal abstract class FollowerRun : Run
             }
 
             var wave = dispatcher.CurrentFollowerWave;
-            if (_wave != wave)
+            if (!wasChained || _wave != wave)
             {
+                // A change from outside is no round of a loop.
                 _wave = wave;
                 _rounds = 0;
             }

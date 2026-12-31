@@ -110,6 +110,29 @@ public sealed class FollowerTests
     });
 
     [TestMethod]
+    public void Follow_HearsEachChange_WithoutALimit() => TestLoop.Run(static loop =>
+    {
+        var (dispatcher, count, told, loops) = (loop.Dispatcher!, new State<int>(0), 0, 0);
+        dispatcher.LoopDetected += _ => loops++;
+        using var follower = dispatcher.Follow(() => count.Value, value =>
+        {
+            Assert.AreEqual(told, value);
+            told++;
+        });
+        loop.Turn();
+
+        // Each change comes from outside. Only what followers do to each other counts as a round.
+        for (var i = 1; i <= 100; i++)
+        {
+            count.Value = i;
+            loop.Turn();
+        }
+
+        Assert.AreEqual(101, told);
+        Assert.AreEqual(0, loops);
+    });
+
+    [TestMethod]
     public void Follow_StopsLoop_RaisesLoopDetected_AndResumesLater() => TestLoop.Run(static loop =>
     {
         var dispatcher = loop.Dispatcher!;
