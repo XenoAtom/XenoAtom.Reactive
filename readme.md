@@ -4,7 +4,7 @@
 
 XenoAtom.Reactive has the reactive values, the bindable properties and the dispatcher of a user interface in .NET, without the user interface. A change wakes only what has read it.
 
-It is made for [XenoAtom.UI](https://github.com/XenoAtom/XenoAtom.UI) on the desktop and [XenoAtom.Terminal.UI](https://github.com/XenoAtom/XenoAtom.Terminal.UI) in the terminal, and for models that must not depend on either.
+[XenoAtom.UI](https://github.com/XenoAtom/XenoAtom.UI) uses it on the desktop. It knows no window and no terminal, so it also fits other user interfaces, and models that must not depend on any.
 
 ## ✨ Features
 
@@ -48,7 +48,11 @@ A user interface has the queue, and calls `Flush` once for each frame.
 
 ## 📐 Requirements
 
-XenoAtom.Reactive targets `net10.0` and `net11.0`. `[Bindable]` needs C# 14, which comes with the SDK of .NET 10.
+XenoAtom.Reactive targets `net10.0` and `net11.0`. `[Bindable]` needs C# 14, which comes with the SDK of .NET 10. There is no generator for other languages.
+
+The library has no code for a single operating system. Its tests run on Linux for each change. Nobody has tested it in a browser or on a phone.
+
+Versions follow [Semantic Versioning](https://semver.org): the public API only grows until the next major version. Types that an editor does not suggest, such as `BindableStorage`, are only for the code of the generator.
 
 ## 📦 Package
 

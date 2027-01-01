@@ -2,8 +2,6 @@
 
 Reactive values, bindable properties and the dispatcher of a user interface in .NET, without the user interface.
 
-Pre-release project. Remove this line at stable release.
-
 Paths/commands below are relative to this directory.
 
 ## Orientation
@@ -69,7 +67,8 @@ All tests must pass and docs must be updated before submitting.
 
 - Follow .NET guidelines; keep APIs small and hard to misuse.
 - Prefer overloads over optional parameters (binary compatibility), except for a `CancellationToken`: it is the last parameter, with `= default`, as in .NET. Consider `Try*` methods alongside throwing versions.
-- Mark APIs `[Obsolete("message", error: false)]` before removal once stable (can be skipped while pre-release).
+- The public API only grows within a major version. Mark an API `[Obsolete("message", error: false)]` before its removal in the next major version.
+- Generated code is compiled into the assemblies of users. What it calls (`BindableStorage`, `BindableProperty<T>`, `BindableSlot` and their delegates) keeps its members and their meaning within a major version.
 
 ## Git / Pre-Submit
 
