@@ -30,11 +30,11 @@
 
   <!--
     Compares each new package with the one of this version on nuget.org, and fails when code that was compiled with it would break.
-    Switched off until there is a 1.0 release to compare with: write 1.0.0 here after it is published, and then each release after it.
+    After each release, write its version here.
   -->
   <PropertyGroup>
-    <PackageValidationBaselineVersion></PackageValidationBaselineVersion>
-    <EnablePackageValidation Condition="'$(PackageValidationBaselineVersion)' != ''">true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>
+    <EnablePackageValidation>true</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>
