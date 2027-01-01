@@ -70,14 +70,14 @@ internal static class BindableWriter
     {
         var (name, storage, id) = (Escape(property.Name), GetStorage(index), index % PropertiesOfStorage);
 
-        var cast = GetDynamicCast(property);
+        var (cast, self) = (GetDynamicCast(property), property.Type.Self);
         if (property.Kind != 0)
         {
             WriteProperty(
                 writer,
                 property,
-                $"this.{storage}.ReadOfKind(this, {cast}field, {Properties}.{name})",
-                $"this.{storage}.WriteOfKind(this, ref field, {cast}value, {Properties}.{name})");
+                $"this.{storage}.ReadOfKind({self}, {cast}field, {Properties}.{name})",
+                $"this.{storage}.WriteOfKind({self}, ref field, {cast}value, {Properties}.{name})");
             return;
         }
 
@@ -85,8 +85,8 @@ internal static class BindableWriter
         WriteProperty(
             writer,
             property,
-            $"this.{storage}.TryRead(this, {id}) ? field : this.{storage}.Read(this, {cast}field, {Properties}.{name})",
-            $"this.{storage}.{write}(this, {id}, ref field, {cast}value)");
+            $"this.{storage}.TryRead({self}, {id}) ? field : this.{storage}.Read({self}, {cast}field, {Properties}.{name})",
+            $"this.{storage}.{write}({self}, {id}, ref field, {cast}value)");
     }
 
     private static void WriteOverride(Writer writer, BindablePropertyModel property)
@@ -115,7 +115,7 @@ internal static class BindableWriter
         }
 
         // It leads back to the object: a serializer that follows it would never end.
-        writer.Line("[global::System.Text.Json.Serialization.JsonIgnore]");
+        writer.Line("[global::System.Text.Json.Serialization.JsonIgnoreAttribute]");
         writer.Line($"public {hides}{Names.Bindings} {Names.Bind} => new(this);");
         writer.Line();
         if (type.IsRecord)

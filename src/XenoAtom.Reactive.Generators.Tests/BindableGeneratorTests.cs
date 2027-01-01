@@ -92,7 +92,7 @@ public sealed class BindableGeneratorTests
                 }
 
                 /// <summary>Gets the bindable properties of this object as bindings, to tie one to another or pass it where a <see cref="global::XenoAtom.Reactive.Binding{T}"/> or <see cref="global::XenoAtom.Reactive.Source{T}"/> is expected.</summary>
-                [global::System.Text.Json.Serialization.JsonIgnore]
+                [global::System.Text.Json.Serialization.JsonIgnoreAttribute]
                 public Bindings Bind => new(this);
 
                 /// <summary>The bindable properties of an object as bindings: read, write, tie one to another with <see cref="global::XenoAtom.Reactive.Binding{T}.BindTo"/>, or pass one to a control that shows and changes the value.</summary>
@@ -155,6 +155,38 @@ public sealed class BindableGeneratorTests
 
         // Only the generated Bind is left out, and not a value that a base class has under this name.
         Assert.AreEqual("""{"Radius":2,"Width":1} {"X":3,"Bind":7} {"Name":"A","X":4} 1 2""", app.Run(models));
+    }
+
+    [TestMethod]
+    public void ClassThatConvertsToADispatcherObject_KeepsItsOwnValues()
+    {
+        // The object is no DispatcherObject. The conversion would give the storage another object.
+        var project = new TestProject("""
+            public partial class C
+            {
+                private readonly State<int> _other = new(0);
+                [Bindable] public partial int X { get; set; }
+                public static implicit operator DispatcherObject(C c) => c._other;
+            }
+
+            public static class Program
+            {
+                public static string Run()
+                {
+                    var c = new C();
+                    var seen = new List<int>();
+                    var queue = new RunQueue();
+                    queue.Add(() => seen.Add(c.X));
+                    queue.Flush();
+                    c.X = 1;
+                    queue.Flush();
+                    c.Bind.X.BindTo(new State<int>(65));
+                    c.X = 99;
+                    return $"{string.Join(" ", seen)} {c.X}";
+                }
+            }
+            """);
+        Assert.AreEqual("0 1 99", project.Run());
     }
 
     [TestMethod]

@@ -134,7 +134,7 @@ var copy = JsonSerializer.Deserialize<Service>(text);
 
 - `Bind` is not written. It leads back to the object, so the generator marks it with `[JsonIgnore]`.
 - A property that follows another value is written with this value. The text does not say what it follows.
-- A value that is read goes through the property, so runs hear of it.
+- `Deserialize` writes a value through the setter of its property, so runs hear of it, and a setter that is not public is left out as usual.
 
 ## Messages
 

@@ -150,8 +150,9 @@ internal sealed record InheritedPropertyModel(string Name, string PropertyType, 
 /// <param name="FullName">The name in code.</param>
 /// <param name="FileName">The name of the generated file, without its extension.</param>
 /// <param name="IsRecord">Whether the compiler can make copies of an object.</param>
+/// <param name="Self">The object as the argument of the storage.</param>
 /// <param name="HidesBind">Whether a base class has a member with the name of a generated one.</param>
-internal sealed record BindableTypeModel(string Namespace, EquatableArray<string> Declarations, string FullName, string FileName, bool IsRecord, bool HidesBind)
+internal sealed record BindableTypeModel(string Namespace, EquatableArray<string> Declarations, string FullName, string FileName, bool IsRecord, string Self, bool HidesBind)
 {
     private static readonly SymbolDisplayFormat DeclarationFormat = new(
         genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
@@ -174,7 +175,24 @@ internal sealed record BindableTypeModel(string Namespace, EquatableArray<string
             type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             (containingNamespace.Length == 0 ? fileName : $"{containingNamespace}.{fileName}").Replace("@", ""),
             type.IsRecord,
+            !Names.IsOrDerivesFrom(type, "DispatcherObject") && HasConversion(type) ? "(object)this" : "this",
             HidesMember(type));
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether a class has an implicit conversion. One to a DispatcherObject would give the storage another object than this one.
+    /// </summary>
+    private static bool HasConversion(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (!current.GetMembers(WellKnownMemberNames.ImplicitConversionName).IsEmpty)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string GetKeyword(INamedTypeSymbol type) => type switch
