@@ -11,6 +11,19 @@ namespace XenoAtom.Reactive.Tests;
 public sealed class InspectionTests
 {
     [TestMethod]
+    public void TryGetValue_ChecksTheThreadOfWhatAPropertyFollows() => TestLoop.Run(static loop =>
+    {
+        var state = new State<int>(1);
+        new TestRun(() => { _ = state.Value; }).Update();
+        var circle = new Circle();
+        circle.Bind.Radius.BindTo(state);
+        Binding radius = circle.Bind.Radius;
+        Assert.IsTrue(ReactiveInspector.TryGetValue(radius, out var value));
+        Assert.AreEqual(1, value);
+        Assert.ThrowsExactly<InvalidOperationException>(() => TestLoop.OnOtherThread(() => ReactiveInspector.TryGetValue(radius, out _)));
+    });
+
+    [TestMethod]
     public void GetReads_NamesEachSourceOfARun()
     {
         var (service, state, list) = (new Service(), new State<int>(1) { Name = "count" }, new BindableList<int> { 1 });

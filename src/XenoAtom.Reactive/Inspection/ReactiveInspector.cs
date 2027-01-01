@@ -88,7 +88,10 @@ public static class ReactiveInspector
     /// the last time when its function ran, and can be out of date.
     /// </param>
     /// <returns><see langword="false"/> for a <see cref="Computed{T}"/> without a value: nobody has read it yet, or its function has thrown.</returns>
-    /// <remarks>A value type is boxed. Only for a <see cref="bool"/> this allocates nothing.</remarks>
+    /// <remarks>
+    /// A value type is boxed. Only for a <see cref="bool"/> this allocates nothing. For a <see cref="BindingAccessor{T}"/> of an app this calls its
+    /// <see cref="BindingAccessor{T}.GetValue"/>, which can compute something.
+    /// </remarks>
     /// <exception cref="ArgumentException"><paramref name="property"/> is empty.</exception>
     /// <exception cref="InvalidOperationException">The object belongs to another thread.</exception>
     public static bool TryGetValue(Binding property, out object? value)

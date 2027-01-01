@@ -34,7 +34,7 @@ foreach (Binding read in ReactiveInspector.GetReads(run))
 }
 ```
 
-- Nothing is computed for it. A `Computed<T>` has the value from the last time when its function ran, and none before the first time or after an exception. A `LiveState<T>` has the last value that the app has taken.
+- Nothing is computed for it. A `Computed<T>` has the value from the last time when its function ran, and none before the first time or after an exception. A `LiveState<T>` has the last value that the app has taken. Only a `BindingAccessor<T>` of your own computes what its `GetValue` computes.
 - `ReactiveInspector.GetFunction(computed)` gives the function, for example to show where it is in the code.
 
 ## Where does a value come from?

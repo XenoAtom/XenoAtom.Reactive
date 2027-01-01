@@ -88,6 +88,7 @@ public sealed class BindableProperty<T> : BindingAccessor<T>
         var source = GetBoundSource(owner);
         if (!source.IsEmpty)
         {
+            (source.Owner as DispatcherObject)?.VerifyAccess();
             return source.GetAccessor<T>().TryLook(source.Owner, out value);
         }
 
