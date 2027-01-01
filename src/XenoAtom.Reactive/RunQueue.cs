@@ -30,6 +30,9 @@ public sealed class RunQueue
 {
     private const int MaxCauses = 64;
 
+    // Each flush has a number of its own among those of all queues, because a run can go from one queue to another.
+    private static int s_lastFlush;
+
     // The order of a run, then its number: runs with the same order run as they were created.
     private readonly PriorityQueue<Run, long> _queue = new();
     private readonly List<Run> _postponed = [];
@@ -37,7 +40,6 @@ public sealed class RunQueue
 
     // Why runs had to run again in this flush, for the report about a loop.
     private readonly Queue<(Run Reader, RunInvalidation Invalidation)> _causes = new();
-    private int _flushes;
     private bool _isFlushing;
     private bool _isRequested;
 
@@ -110,9 +112,7 @@ public sealed class RunQueue
     public Run Add(Action action, int order)
     {
         ArgumentNullException.ThrowIfNull(action);
-        var run = new ActionRun(this, action, order);
-        Enqueue(run);
-        return run;
+        return Start(new ActionRun(this, action, order));
     }
 
     /// <summary>
@@ -187,7 +187,7 @@ public sealed class RunQueue
     public IDisposable Follow<T>(Func<T> read, Action<T> changed, int order, IEqualityComparer<T>? comparer)
     {
         VerifyFollowArguments(read, changed);
-        return StartFollow(new ValueFollower<T>(dispatcher: null, this, order, read, changed, comparer, sourceOwner: null, sourceAccessor: null, initial: default!));
+        return Start(new ValueFollower<T>(dispatcher: null, this, order, read, changed, comparer, sourceOwner: null, sourceAccessor: null, initial: default!));
     }
 
     /// <summary>
@@ -262,7 +262,7 @@ public sealed class RunQueue
     public IDisposable Follow<T>(Binding<T> binding, Action<T> changed, int order, IEqualityComparer<T>? comparer)
     {
         VerifyFollowBinding(binding, changed);
-        return StartFollow(new ValueFollower<T>(dispatcher: null, this, order, read: null, changed, comparer, binding.Owner, binding.Accessor, initial: default!));
+        return Start(new ValueFollower<T>(dispatcher: null, this, order, read: null, changed, comparer, binding.Owner, binding.Accessor, initial: default!));
     }
 
     /// <summary>
@@ -334,7 +334,7 @@ public sealed class RunQueue
     public IDisposable Follow<T>(Source<T> source, Action<T> changed, int order, IEqualityComparer<T>? comparer)
     {
         ArgumentNullException.ThrowIfNull(changed);
-        return StartFollow(new ValueFollower<T>(
+        return Start(new ValueFollower<T>(
             dispatcher: null,
             this,
             order,
@@ -401,7 +401,7 @@ public sealed class RunQueue
         var isDone = false;
         _isFlushing = true;
         _isRequested = false;
-        _flushes++;
+        var flush = Interlocked.Increment(ref s_lastFlush);
         try
         {
             while (_queue.TryDequeue(out var run, out _))
@@ -411,7 +411,7 @@ public sealed class RunQueue
                     continue;
                 }
 
-                var rounds = run.Flush.Number == _flushes ? run.Flush.Rounds : 0;
+                var rounds = run.Flush.Number == flush ? run.Flush.Rounds : 0;
                 if (rounds >= MaxRounds)
                 {
                     _postponed.Add(run);
@@ -422,7 +422,7 @@ public sealed class RunQueue
                 // When nothing that it has read is another value, the run does not run, and this is no round.
                 if (run.Update())
                 {
-                    run.Flush = (_flushes, rounds + 1);
+                    run.Flush = (flush, rounds + 1);
                     if (run is FollowerRun follower)
                     {
                         follower.NotifyIfPending();
@@ -481,19 +481,20 @@ public sealed class RunQueue
         ArgumentNullException.ThrowIfNull(changed);
     }
 
-    private IDisposable StartFollow(FollowerRun follower)
+    private Run Start(Run run)
     {
         try
         {
-            Enqueue(follower);
+            Enqueue(run);
         }
         catch
         {
-            follower.Dispose();
+            // The caller does not get it, so nobody else could dispose it.
+            run.Dispose();
             throw;
         }
 
-        return follower;
+        return run;
     }
 
     private sealed class ActionRun(RunQueue queue, Action action, int order) : Run

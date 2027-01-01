@@ -95,6 +95,45 @@ public sealed class RunQueueTests
     }
 
     [TestMethod]
+    public void Add_WhoseRequestHasFailed_LeavesNothing()
+    {
+        var fails = true;
+        var queue = new RunQueue(() =>
+        {
+            if (fails)
+            {
+                throw new FormatException();
+            }
+        });
+        var runs = 0;
+        Assert.ThrowsExactly<FormatException>(() => queue.Add(() => runs++));
+
+        // Nobody has got the run, so nobody could dispose it.
+        fails = false;
+        queue.Add(static () => { });
+        queue.Flush();
+        Assert.AreEqual(0, runs);
+    }
+
+    [TestMethod]
+    public void Rounds_StartAgain_InAnotherQueue()
+    {
+        // As a control that moves to another window.
+        var count = new State<int>(0);
+        var (first, second) = (new RunQueue { MaxRounds = 1 }, new RunQueue { MaxRounds = 1 });
+        var current = first;
+        TestRun run = null!;
+        run = new TestRun(() => _ = count.Value) { WhenInvalidated = () => current.Enqueue(run) };
+        first.Enqueue(run);
+        Assert.IsTrue(first.Flush());
+
+        current = second;
+        count.Value++;
+        Assert.IsTrue(second.Flush());
+        Assert.AreEqual(2, run.Count);
+    }
+
+    [TestMethod]
     public void Loop_IsReported_AndTheFlushEnds()
     {
         var queue = new RunQueue { MaxRounds = 5 };
