@@ -25,6 +25,7 @@ internal abstract class FollowerRun : Run
     private bool _suppressNext;
     private int _wave;
     private int _rounds;
+    private long _externalChanges;
     private bool _hasPendingNotification;
 
     protected FollowerRun(
@@ -97,17 +98,13 @@ internal abstract class FollowerRun : Run
                 return;
             }
 
-            if (wasChained && context.Changes != dispatcher.LastFollowerChangeStamp)
-            {
-                // External code wrote a value after the last follower finished: start a fresh wave.
-                dispatcher.AdvanceFollowerWave();
-            }
-
             var wave = dispatcher.CurrentFollowerWave;
-            if (!wasChained || _wave != wave)
+            var externalChanges = context.Changes - context.FollowerChanges;
+            if (!wasChained || _wave != wave || _externalChanges != externalChanges)
             {
-                // A change from outside is no round of a loop.
+                // A change from outside since the last turn of this follower is no round of a loop.
                 _wave = wave;
+                _externalChanges = externalChanges;
                 _rounds = 0;
             }
 
@@ -137,6 +134,7 @@ internal abstract class FollowerRun : Run
 
             _rounds++;
             var previousFollower = context.ActiveDispatcherFollower;
+            externalChanges = context.Changes - context.FollowerChanges;
             context.ActiveDispatcherFollower = this;
             using (context.LeaveRuns())
             {
@@ -146,7 +144,7 @@ internal abstract class FollowerRun : Run
                 }
                 finally
                 {
-                    dispatcher.LastFollowerChangeStamp = context.Changes;
+                    context.FollowerChanges = context.Changes - externalChanges;
                     context.ActiveDispatcherFollower = previousFollower;
                 }
             }

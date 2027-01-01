@@ -33,7 +33,6 @@ public sealed class Dispatcher
     private Queue<(Run Reader, RunInvalidation Invalidation)>? _followerCauses;
     private int _chainedFollowers;
     private int _followerWave = 1;
-    private long _lastFollowerChangeStamp;
 
     private Dispatcher(int threadId) => _threadId = threadId;
 
@@ -375,14 +374,6 @@ public sealed class Dispatcher
     }
 
     internal int CurrentFollowerWave => _followerWave;
-
-    internal long LastFollowerChangeStamp
-    {
-        get => _lastFollowerChangeStamp;
-        set => _lastFollowerChangeStamp = value;
-    }
-
-    internal void AdvanceFollowerWave() => _followerWave++;
 
     internal void RecordFollowerCause(Run reader, in RunInvalidation invalidation)
     {

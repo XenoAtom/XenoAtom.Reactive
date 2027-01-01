@@ -70,6 +70,9 @@ internal sealed class ReactiveContext
     /// <summary>Counts the changes of values on this thread, and its dispatchers.</summary>
     public long Changes;
 
+    /// <summary>How many of the <see cref="Changes"/> were made in the callbacks of dispatcher followers. The others came from outside of them.</summary>
+    public long FollowerChanges;
+
     // Whether an object notifies its runs, and the first exception of one of them.
     private (bool IsNotifying, ExceptionDispatchInfo? Exception) _notification;
 

@@ -662,6 +662,33 @@ public sealed class FollowerTests
     });
 
     [TestMethod]
+    public void Follow_DeliversExternalWrite_AlsoWhenAnotherFollowerRunsAfterIt() => TestLoop.Run(static loop =>
+    {
+        var dispatcher = loop.Dispatcher!;
+        var count = new State<int>(0);
+        var seen = new List<int>();
+        using var follower = dispatcher.Follow(() => count.Value, value =>
+        {
+            seen.Add(value);
+            if (value < 100)
+            {
+                count.Value = value + 1;
+            }
+        });
+        for (var i = 1; i < dispatcher.MaxRounds; i++)
+        {
+            loop.Turn();
+        }
+
+        // In the turn of the last round, a write from outside and then another follower come after the follower.
+        loop.Post(() => count.Value = 999);
+        using var other = dispatcher.Follow(static () => 1, static _ => { });
+        loop.Turn();
+        loop.Turn();
+        Assert.AreEqual(999, seen[^1]);
+    });
+
+    [TestMethod]
     public void Follow_NestedFlushRunsOutsideRuns_AndPreservesDispatcherLoopDetection() => TestLoop.Run(static loop =>
     {
         // Nested RunQueue.Flush inside an outer Run must not leak reads from changed into the outer run.
