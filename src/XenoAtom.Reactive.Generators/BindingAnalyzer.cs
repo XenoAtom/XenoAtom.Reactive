@@ -4,6 +4,7 @@
 
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -11,7 +12,7 @@ namespace XenoAtom.Reactive.Generators;
 
 /// <summary>
 /// Reports a property of a record that follows another value. It does not know where the binding in a variable comes from, so
-/// <c>BindTo</c> throws too.
+/// <c>BindTo</c> throws too. Also reports <c>[Bindable]</c> on an indexer and on a parameter of a record, which the generator does not see.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class BindingAnalyzer : DiagnosticAnalyzer
@@ -25,7 +26,7 @@ public sealed class BindingAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true);
 
     /// <inheritdoc/>
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [RecordCannotFollow];
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [RecordCannotFollow, BindableError.PropertyMustBePartial];
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
@@ -33,6 +34,21 @@ public sealed class BindingAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
         context.RegisterOperationAction(Analyze, OperationKind.Invocation, OperationKind.MethodReference);
+        context.RegisterSymbolAction(AnalyzeProperty, SymbolKind.Property);
+    }
+
+    private static void AnalyzeProperty(SymbolAnalysisContext context)
+    {
+        var property = (IPropertySymbol)context.Symbol;
+
+        // One report for the two parts of a partial indexer. The compiler refuses one without code: nobody writes it.
+        if (Names.IsBindable(property)
+            && property.PartialDefinitionPart is null
+            && property is not { IsPartialDefinition: true, PartialImplementationPart: null }
+            && property.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(context.CancellationToken) is not PropertyDeclarationSyntax))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(BindableError.PropertyMustBePartial, property.Locations[0], property.Name, ""));
+        }
     }
 
     private static void Analyze(OperationAnalysisContext context)

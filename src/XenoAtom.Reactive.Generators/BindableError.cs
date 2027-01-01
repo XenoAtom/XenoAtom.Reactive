@@ -23,7 +23,8 @@ internal sealed record BindableError(DiagnosticDescriptor Descriptor, string Fil
         "The type of a bindable property must be partial",
         "The type '{0}' must be partial and not local to its file, because the generator writes the bindable property '{1}' in another file");
 
-    private static readonly DiagnosticDescriptor PropertyMustBePartial = Create(
+    /// <summary>The generator reports it for a property, and the analyzer for what the generator does not see.</summary>
+    public static readonly DiagnosticDescriptor PropertyMustBePartial = Create(
         "XAR002",
         "A bindable property must be partial, with a getter and a setter",
         "The bindable property '{0}' must be 'partial', not static, and have '{{ get; set; }}' or '{{ get; init; }}' without code");
