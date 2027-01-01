@@ -269,6 +269,28 @@ public sealed class LiveStateTests
     });
 
     [TestMethod]
+    public void Set_IsShown_AfterAPostContextThatHasFailed() => TestLoop.Run(static loop =>
+    {
+        var level = new LiveState<int>(1);
+        var shown = 0;
+        var run = new TestRun(() => shown = level.Value);
+        run.Update();
+        loop.FailsContext = true;
+        Assert.ThrowsExactly<FormatException>(() => level.Set(2));
+        loop.FailsContext = false;
+        Assert.AreEqual(1, loop.Wakes);
+        loop.Turn();
+        run.Update();
+        Assert.AreEqual(2, shown);
+
+        level.Set(3);
+        Assert.AreEqual(2, loop.Wakes);
+        loop.Turn();
+        run.Update();
+        Assert.AreEqual(3, shown);
+    });
+
+    [TestMethod]
     public void Set_OfAValueThatCannotBeCompared_IsAChange()
     {
         var picky = new LiveState<Picky>(new Picky(1));

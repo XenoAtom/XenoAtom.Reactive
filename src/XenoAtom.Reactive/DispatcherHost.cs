@@ -237,6 +237,10 @@ public abstract class DispatcherHost
     /// Gets something about the caller that <see cref="Run"/> needs, on the thread that posts an action. By default nothing.
     /// </summary>
     /// <returns>The value for <see cref="PostedAction.Context"/>.</returns>
+    /// <remarks>
+    /// An exception comes out of the post, and the action is not in the queue. Only the new value of a <see cref="LiveState{T}"/> or an
+    /// <see cref="AsyncState{T}"/> is in the queue all the same, without a context, because nobody may post it again.
+    /// </remarks>
     protected virtual object? GetPostContext() => null;
 
     /// <summary>Adds an action to the queue.</summary>
@@ -247,13 +251,33 @@ public abstract class DispatcherHost
 
     /// <summary>Adds an action to the queue, and reports whether it was added before waking the loop.</summary>
     internal bool TryPost(PostedAction action, Dispatcher? dispatcher, out bool enqueued)
+        => TryEnqueue(AddContext(action), dispatcher, out enqueued);
+
+    /// <summary>
+    /// Adds an action that brings a new value to the queue, also when <see cref="GetPostContext"/> throws: nobody may post it again. The exception comes out
+    /// afterwards, like one of <see cref="Wake"/>. Nothing happens when the dispatcher does not run.
+    /// </summary>
+    internal void PostValue(PostedAction action, Dispatcher dispatcher)
     {
-        enqueued = false;
-        if (GetPostContext() is { } context)
+        PostedAction actionWithContext;
+        try
         {
-            action = action.WithContext(context);
+            actionWithContext = AddContext(action);
+        }
+        catch
+        {
+            TryEnqueue(action, dispatcher, out _);
+            throw;
         }
 
+        TryEnqueue(actionWithContext, dispatcher, out _);
+    }
+
+    private PostedAction AddContext(PostedAction action) => GetPostContext() is { } context ? action.WithContext(context) : action;
+
+    private bool TryEnqueue(PostedAction action, Dispatcher? dispatcher, out bool enqueued)
+    {
+        enqueued = false;
         bool needsWake;
         lock (_lock)
         {

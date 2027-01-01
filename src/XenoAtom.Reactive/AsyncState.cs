@@ -252,7 +252,7 @@ public sealed class AsyncState<T> : IDisposable
     {
         if (_value.OwnerDispatcher is { } dispatcher)
         {
-            dispatcher.Host?.TryPost(PostedAction.Create(static state => state.ReceiveInTurn(), this), dispatcher);
+            dispatcher.Host?.PostValue(PostedAction.Create(static state => state.ReceiveInTurn(), this), dispatcher);
         }
     }
 

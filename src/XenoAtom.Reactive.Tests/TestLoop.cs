@@ -19,6 +19,9 @@ internal class TestLoop : DispatcherHost
     /// <summary>Gets or sets a value indicating whether the loop cannot be woken.</summary>
     public bool FailsToWake { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether <see cref="GetPostContext"/> throws.</summary>
+    public bool FailsContext { get; set; }
+
     /// <summary>Gets or sets what is called on the thread that wakes the loop.</summary>
     public Action? WhenWoken { get; set; }
 
@@ -99,6 +102,8 @@ internal class TestLoop : DispatcherHost
     }
 
     public void Quit() => Post(() => _isDone = true);
+
+    protected override object? GetPostContext() => FailsContext ? throw new FormatException() : null;
 
     protected override void Wake()
     {

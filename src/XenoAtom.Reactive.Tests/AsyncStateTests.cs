@@ -296,6 +296,23 @@ public sealed class AsyncStateTests
     });
 
     [TestMethod]
+    public void Value_AndIsLoading_ChangeTogether_AfterAPostContextThatHasFailed() => TestLoop.Run(static loop =>
+    {
+        var log = Create(out var loads);
+        var run = new TestRun(() => _ = $"{log.Value} {log.IsLoading}");
+        run.Update();
+        loop.FailsContext = true;
+        TestLoop.OnOtherThread(() => loads[0].Source.SetResult("first"));
+        loop.FailsContext = false;
+
+        // Nobody posts the result again, so the loop has to be awake for it.
+        Assert.AreEqual(1, loop.Wakes);
+        loop.Turn();
+        Assert.IsTrue(run.IsInvalid);
+        Assert.AreEqual(("first", false), (Describe(log.Value), log.IsLoading));
+    });
+
+    [TestMethod]
     public void Reload_GoesOn_WhenAHookThrows()
     {
         var log = Create(out var loads);

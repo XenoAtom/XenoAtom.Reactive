@@ -607,7 +607,7 @@ public sealed class FollowerTests
     [TestMethod]
     public void Follow_RecoversWhenGetPostContextThrows()
     {
-        var host = new FailingContextLoop();
+        var host = new TestLoop();
         host.Start();
         try
         {
@@ -741,11 +741,4 @@ public sealed class FollowerTests
         Assert.IsLessThan(15, turns);
         Assert.IsNotEmpty(reports);
     });
-
-    private sealed class FailingContextLoop : TestLoop
-    {
-        public bool FailsContext { get; set; }
-
-        protected override object? GetPostContext() => FailsContext ? throw new FormatException() : null;
-    }
 }

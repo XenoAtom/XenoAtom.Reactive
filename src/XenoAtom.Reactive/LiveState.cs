@@ -29,7 +29,7 @@ public sealed class LiveState<T> : ReactiveValue, ILiveValue
         /// <summary>The app gets the last value in the next turn of its loop.</summary>
         Posted,
 
-        /// <summary>The same, but waking the loop has failed, so the next write has to try it again.</summary>
+        /// <summary>The same, but the post has thrown and the loop may not be awake, so the next write has to try it again.</summary>
         PostedWithoutWake,
 
         /// <summary>The app has got a value that nobody has read yet: a write has nothing to tell, and the first read gets the last value.</summary>
@@ -175,7 +175,7 @@ public sealed class LiveState<T> : ReactiveValue, ILiveValue
 
         try
         {
-            dispatcher.Host?.TryPost(PostedAction.CreateLiveUpdate(this), dispatcher);
+            dispatcher.Host?.PostValue(PostedAction.CreateLiveUpdate(this), dispatcher);
         }
         catch
         {
