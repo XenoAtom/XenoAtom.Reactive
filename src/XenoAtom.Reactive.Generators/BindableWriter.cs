@@ -114,6 +114,8 @@ internal static class BindableWriter
             writer.Line("/// <summary>Gets the bindable properties of this object as bindings, to tie one to another or pass it where a <see cref=\"global::XenoAtom.Reactive.Binding{T}\"/> or <see cref=\"global::XenoAtom.Reactive.Source{T}\"/> is expected.</summary>");
         }
 
+        // It leads back to the object: a serializer that follows it would never end.
+        writer.Line("[global::System.Text.Json.Serialization.JsonIgnore]");
         writer.Line($"public {hides}{Names.Bindings} {Names.Bind} => new(this);");
         writer.Line();
         if (type.IsRecord)

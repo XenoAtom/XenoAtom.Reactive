@@ -44,6 +44,7 @@ public sealed class BindableGeneratorTests
         ["object that notifies its runs", "public partial class C : IRunNotifier { [Bindable(Kind = 2)] public partial string? X { get; set; } [Bindable(Kind = 3)] public partial dynamic? Y { get; private set; } bool IRunNotifier.Notifies(Run run, int kind) => false; void IRunNotifier.NotifyRuns(Binding property, int kind) { } } public partial class D : C { [Bindable(Kind = 1, IsCorrected = true)] internal partial int Z { get; init; } }"],
         ["obsolete", "public partial class C { [Bindable, Obsolete] public partial int X { get; set; } }"],
         ["names that the generator uses", "public partial class C { [Bindable] public partial int Owner { get; set; } [Bindable] public partial int owner { get; set; } [Bindable] public partial int _owner { get; set; } [Bindable] public partial int value { get; set; } [Bindable] public partial int Binding { get; set; } }"],
+        ["names of an attribute in the generated code", "public partial class C { [Bindable] public partial int JsonIgnore { get; set; } [Bindable] public partial int System { get; set; } public class JsonIgnoreAttribute; }"],
         ["without nullable types", "#nullable disable\npublic partial class C { [Bindable] public partial string X { get; set; } }"],
         ["documented", "/// <summary>A class.</summary>\npublic partial class C { /// <summary>A property.</summary>\n[Bindable] public partial int X { get; set; } }"],
         ["primary constructor", "public partial class C(int x) { [Bindable] public partial int X { get; set; } = x; }"],
@@ -91,6 +92,7 @@ public sealed class BindableGeneratorTests
                 }
 
                 /// <summary>Gets the bindable properties of this object as bindings, to tie one to another or pass it where a <see cref="global::XenoAtom.Reactive.Binding{T}"/> or <see cref="global::XenoAtom.Reactive.Source{T}"/> is expected.</summary>
+                [global::System.Text.Json.Serialization.JsonIgnore]
                 public Bindings Bind => new(this);
 
                 /// <summary>The bindable properties of an object as bindings: read, write, tie one to another with <see cref="global::XenoAtom.Reactive.Binding{T}.BindTo"/>, or pass one to a control that shows and changes the value.</summary>
@@ -124,6 +126,35 @@ public sealed class BindableGeneratorTests
         const string source = "public partial class C { [Bindable] public partial string X { get; set; } }";
         Assert.StartsWith("CS9264", new TestProject(source).GetProblems().Single());
         Assert.IsEmpty(new TestProject($"#nullable enable annotations\n#nullable disable warnings\n{source}").GetProblems());
+    }
+
+    [TestMethod]
+    public void ClassOfAnotherAssembly_CanBeWrittenAndReadAsJson()
+    {
+        var models = new TestProject("""
+            public partial class Shape { [Bindable] public partial int Width { get; set; } }
+            public class WithBind { public int Bind => 7; }
+            public sealed partial class Named : WithBind { [Bindable] public partial int X { get; set; } }
+            public sealed partial record Point(string Name) { [Bindable] public partial int X { get; set; } }
+            """, name: "Models");
+        var app = new TestProject("""
+            public sealed partial class Circle : Shape { [Bindable] public partial int Radius { get; set; } }
+
+            public static class Program
+            {
+                public static string Run()
+                {
+                    var circle = System.Text.Json.JsonSerializer.Serialize(new Circle { Width = 1, Radius = 2 });
+                    var named = System.Text.Json.JsonSerializer.Serialize(new Named { X = 3 });
+                    var point = System.Text.Json.JsonSerializer.Serialize(new Point("A") { X = 4 });
+                    var copy = System.Text.Json.JsonSerializer.Deserialize<Circle>(circle)!;
+                    return $"{circle} {named} {point} {copy.Width} {copy.Radius}";
+                }
+            }
+            """, models);
+
+        // Only the generated Bind is left out, and not a value that a base class has under this name.
+        Assert.AreEqual("""{"Radius":2,"Width":1} {"X":3,"Bind":7} {"Name":"A","X":4} 1 2""", app.Run(models));
     }
 
     [TestMethod]

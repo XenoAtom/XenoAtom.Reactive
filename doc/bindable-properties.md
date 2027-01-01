@@ -123,6 +123,19 @@ The check remembers all of these reads, so it needs memory and time. Do not use 
 - A computed value can make such a copy. The compiler does not tell when it makes one, so a write in a run that only reads throws only for a record that a run has read before.
 - A property of a record can be the source of a binding, but it cannot follow another value: `BindTo` on it is an error of the compiler, and throws when the binding comes from a variable. The compiler copies and compares fields, and a property that follows another one does not use its field.
 
+## JSON
+
+`System.Text.Json` writes and reads a class with bindable properties like any other class, also with a `JsonSerializerContext`:
+
+```csharp
+var text = JsonSerializer.Serialize(service);           // {"Memory":12,"Limit":256}
+var copy = JsonSerializer.Deserialize<Service>(text);
+```
+
+- `Bind` is not written. It leads back to the object, so the generator marks it with `[JsonIgnore]`.
+- A property that follows another value is written with this value. The text does not say what it follows.
+- A value that is read goes through the property, so runs hear of it.
+
 ## Messages
 
 | Id | Severity | Message |
