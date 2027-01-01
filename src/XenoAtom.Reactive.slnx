@@ -16,6 +16,7 @@
   <Project Path="XenoAtom.Reactive.Benchmarks/XenoAtom.Reactive.Benchmarks.csproj" />
   <Project Path="XenoAtom.Reactive.Generators.Tests/XenoAtom.Reactive.Generators.Tests.csproj" />
   <Project Path="XenoAtom.Reactive.Generators/XenoAtom.Reactive.Generators.csproj" />
+  <Project Path="XenoAtom.Reactive.PackageDocs/XenoAtom.Reactive.PackageDocs.csproj" />
   <Project Path="XenoAtom.Reactive.Tests/XenoAtom.Reactive.Tests.csproj" />
   <Project Path="XenoAtom.Reactive/XenoAtom.Reactive.csproj" />
 </Solution>

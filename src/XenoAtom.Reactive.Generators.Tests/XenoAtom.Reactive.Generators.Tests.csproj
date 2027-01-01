@@ -14,5 +14,6 @@
   <ItemGroup>
     <ProjectReference Include="..\XenoAtom.Reactive\XenoAtom.Reactive.csproj" />
     <ProjectReference Include="..\XenoAtom.Reactive.Generators\XenoAtom.Reactive.Generators.csproj" />
+    <ProjectReference Include="..\XenoAtom.Reactive.PackageDocs\XenoAtom.Reactive.PackageDocs.csproj" />
   </ItemGroup>
 </Project>

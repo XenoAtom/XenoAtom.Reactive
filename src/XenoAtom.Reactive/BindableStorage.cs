@@ -31,7 +31,7 @@ public struct BindableStorage : IEquatable<BindableStorage>
     /// </summary>
     /// <param name="owner">The object that has this storage.</param>
     /// <param name="id">The number of the property in this storage.</param>
-    /// <returns><see langword="false"/> when <see cref="Read"/> has to do it, which also says which value the property has.</returns>
+    /// <returns><see langword="false"/> when <see cref="Read{T}(object, T, BindableProperty{T})"/> has to do it, which also says which value the property has.</returns>
     /// <exception cref="InvalidOperationException">The object belongs to another thread.</exception>
     public readonly bool TryRead(object owner, int id)
     {
@@ -52,7 +52,7 @@ public struct BindableStorage : IEquatable<BindableStorage>
     /// </summary>
     /// <param name="owner">The object that has this storage.</param>
     /// <param name="id">The number of the property in this storage.</param>
-    /// <returns><see langword="false"/> when <see cref="Read"/> has to do it, which also says which value the property has.</returns>
+    /// <returns><see langword="false"/> when <see cref="Read{T}(object, T, BindableProperty{T})"/> has to do it, which also says which value the property has.</returns>
     /// <exception cref="InvalidOperationException">The object belongs to another thread.</exception>
     public readonly bool TryRead(DispatcherObject owner, int id)
     {

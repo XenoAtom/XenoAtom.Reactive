@@ -8,6 +8,7 @@ Paths/commands below are relative to this directory.
 
 - Library: `src/XenoAtom.Reactive/` (`net10.0` and `net11.0`)
 - Generator and analyzer: `src/XenoAtom.Reactive.Generators/` (`netstandard2.0`, Roslyn of the first SDK of .NET 10). Its DLL is in the package of the library.
+- `src/XenoAtom.Reactive.PackageDocs/`: takes the internal members out of the XML docs in the package (see "XML docs in the package")
 - Tests: `src/XenoAtom.Reactive.Tests/` and `src/XenoAtom.Reactive.Generators.Tests/` (MSTest, on both frameworks)
 - Benchmarks: `src/XenoAtom.Reactive.Benchmarks/`. Run them with `dotnet run -c Release -f net11.0 -- --filter '*List*'`
 - `src/Library.props`: what the projects of all packages have in common
@@ -69,6 +70,15 @@ All tests must pass and docs must be updated before submitting.
 - Prefer overloads over optional parameters (binary compatibility), except for a `CancellationToken`: it is the last parameter, with `= default`, as in .NET. Consider `Try*` methods alongside throwing versions.
 - The public API only grows within a major version. Mark an API `[Obsolete("message", error: false)]` before its removal in the next major version.
 - Generated code is compiled into the assemblies of users. What it calls (`BindableStorage`, `BindableProperty<T>`, `BindableSlot` and their delegates) keeps its members and their meaning within a major version.
+
+## XML docs in the package
+
+The compiler writes the comment of each member into the XML docs, also of an internal one. An agent that searches in the file finds it and writes code that does not compile. So `dotnet pack` takes out what others cannot use, for each target framework, with the same rule as the files in `api/`, and then checks the file in the package. The file in `bin/` stays as the compiler writes it.
+
+The pack stops, and `PackageDocsTests` fails before that, when a comment of a public member needs a hidden one:
+
+- **`<see cref="…"/>`** of something internal: write what it does in words. A name without parameters can mean an internal overload, so write them: `cref="Read{T}(object, T, BindableProperty{T})"`.
+- **`<inheritdoc/>`** of a member that implements an internal interface: give it a text of its own.
 
 ## Git / Pre-Submit
 

@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using static XenoAtom.Reactive.PackageDocs.PublicSymbols;
 using Visibility = Microsoft.CodeAnalysis.Accessibility;
 
 namespace XenoAtom.Reactive.Generators.Tests;
@@ -398,26 +399,5 @@ internal sealed class ApiWriter
 
     private static bool HasAttribute(ISymbol symbol, string name) => symbol.GetAttributes().Any(attribute => attribute.AttributeClass?.Name == name);
 
-    private static IEnumerable<INamedTypeSymbol> GetTypes(INamespaceOrTypeSymbol around)
-        => around.GetMembers().OfType<INamespaceOrTypeSymbol>().SelectMany(static member => member is INamedTypeSymbol type ? GetTypes(type).Prepend(type) : GetTypes(member));
-
     private static bool IsGenerated(ISymbol member) => HasAttribute(member, "CompilerGeneratedAttribute");
-
-    private static bool IsVisible(ISymbol symbol)
-    {
-        for (var current = symbol; current is not (null or INamespaceSymbol); current = current.ContainingType)
-        {
-            if (current.DeclaredAccessibility is Visibility.Protected or Visibility.ProtectedOrInternal
-                ? current.ContainingType is { IsSealed: true } or { TypeKind: TypeKind.Class, IsStatic: false } && !CanBeDerived(current.ContainingType)
-                : current.DeclaredAccessibility != Visibility.Public)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool CanBeDerived(INamedTypeSymbol type)
-        => !type.IsSealed && type.InstanceConstructors.Any(static constructor => constructor.DeclaredAccessibility is Visibility.Public or Visibility.Protected or Visibility.ProtectedOrInternal);
 }

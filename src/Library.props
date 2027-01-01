@@ -29,6 +29,60 @@
   </ItemGroup>
 
   <!--
+    The XML docs in the package have only what others can use. The compiler writes all members into the file in bin/, which stays as it is, and a copy without
+    the internal ones goes into the package. An agent that finds an internal member in the file writes code that does not compile.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)XenoAtom.Reactive.PackageDocs/XenoAtom.Reactive.PackageDocs.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
+  </ItemGroup>
+  <PropertyGroup>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);WritePackageDocs</TargetsForTfmSpecificBuildOutput>
+  </PropertyGroup>
+  <Target Name="SetPackageDocs">
+    <!-- Without the properties of the library, which this project does not know. -->
+    <MSBuild Projects="$(MSBuildThisFileDirectory)XenoAtom.Reactive.PackageDocs/XenoAtom.Reactive.PackageDocs.csproj" Targets="GetTargetPath" RemoveProperties="TargetFramework;PackedFile">
+      <Output TaskParameter="TargetOutputs" PropertyName="_PackageDocsTool" />
+    </MSBuild>
+    <PropertyGroup>
+      <_PackageDocsFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'package-docs'))</_PackageDocsFolder>
+      <_PackageDocs>$(_PackageDocsFolder)$(AssemblyName).xml</_PackageDocs>
+      <_PackageDocsReferences>$(_PackageDocsFolder)references.txt</_PackageDocsReferences>
+      <_PackageDocsCommand>"$(DOTNET_HOST_PATH)" "$(_PackageDocsTool)"</_PackageDocsCommand>
+    </PropertyGroup>
+  </Target>
+  <Target Name="GetPackageDocsReferences" DependsOnTargets="ResolveReferences" Returns="@(ReferencePath)" />
+  <!-- A pack runs this for each target framework, after the build. -->
+  <Target Name="WritePackageDocs" DependsOnTargets="SetPackageDocs">
+    <!--
+      With a property of its own, so that MSBuild evaluates the project again only for this. When another project of the solution has asked this one for its
+      files before, the SDK may have taken the references to other projects before it had them: ResolveReferences then finds none.
+    -->
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="GetPackageDocsReferences" Properties="PackageDocsReferences=true;NoBuild=true;BuildProjectReferences=false">
+      <Output TaskParameter="TargetOutputs" ItemName="_PackageDocsReference" />
+    </MSBuild>
+    <WriteLinesToFile File="$(_PackageDocsReferences)" Lines="@(_PackageDocsReference)" Overwrite="true" />
+    <Exec Command="$(_PackageDocsCommand) write &quot;$(TargetPath)&quot; &quot;$(_PackageDocsReferences)&quot; &quot;$(_PackageDocs)&quot;" />
+    <ItemGroup>
+      <DocumentationProjectOutputGroupOutput Remove="@(DocumentationProjectOutputGroupOutput)" />
+      <DocumentationProjectOutputGroupOutput Include="$(_PackageDocs)" FinalOutputPath="$(_PackageDocs)" TargetPath="$(AssemblyName).xml" />
+    </ItemGroup>
+  </Target>
+  <!-- Looks at the files in the package that the pack has written. -->
+  <Target Name="CheckPackageDocs" AfterTargets="Pack">
+    <ItemGroup>
+      <_PackedFileItem Include="@(NuGetPackOutput)" Condition="'%(Extension)' == '.nupkg'" />
+      <_PackageDocsFramework Include="$(TargetFrameworks)" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_PackedFile>@(_PackedFileItem->'%(FullPath)')</_PackedFile>
+    </PropertyGroup>
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="CheckPackageDocsOfFramework" Properties="TargetFramework=%(_PackageDocsFramework.Identity);PackedFile=$(_PackedFile)" />
+  </Target>
+  <Target Name="CheckPackageDocsOfFramework" DependsOnTargets="SetPackageDocs">
+    <Exec Command="$(_PackageDocsCommand) check &quot;$(TargetPath)&quot; &quot;$(_PackageDocsReferences)&quot; &quot;$(PackedFile)&quot; &quot;lib/$(TargetFramework)/$(AssemblyName).xml&quot;" />
+  </Target>
+
+  <!--
     Compares each new package with the one of this version on nuget.org, and fails when code that was compiled with it would break.
     After each release, write its version here.
   -->
