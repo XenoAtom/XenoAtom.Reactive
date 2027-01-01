@@ -8,6 +8,29 @@ namespace XenoAtom.Reactive.Tests;
 public sealed class ComputedTests
 {
     [TestMethod]
+    public void Invalidate_OfItsRun_ComputesItAgain() => TestLoop.Run(static _ =>
+    {
+        var (factor, count) = (2, new State<int>(1));
+        Run function = null!;
+        var total = new Computed<int>(() =>
+        {
+            function = Run.Current!;
+            return count.Value * factor;
+        });
+        var seen = new List<int>();
+        var queue = new RunQueue();
+        queue.Add(() => seen.Add(total.Value));
+        queue.Flush();
+
+        factor = 3;
+        function.Invalidate();
+        queue.Flush();
+        count.Value = 2;
+        queue.Flush();
+        Assert.AreSequenceEqual([2, 3, 6], seen);
+    });
+
+    [TestMethod]
     public void Text_IsTheOneOfACopy()
     {
         // The method of a struct can change it, which nobody would be told about.

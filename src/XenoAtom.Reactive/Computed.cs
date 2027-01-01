@@ -244,9 +244,9 @@ internal abstract class ComputedRun : Run
         }
 
         // The inputs belong to the dispatcher that runs on this thread, so without a change here they are the same. Without a dispatcher
-        // any thread can change them.
+        // any thread can change them. Invalidate() needs no change.
         var changes = context.Changes;
-        if (_checkedAt == changes)
+        if (_checkedAt == changes && !IsForced)
         {
             return true;
         }
