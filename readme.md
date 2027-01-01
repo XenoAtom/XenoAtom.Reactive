@@ -50,7 +50,7 @@ A user interface has the queue, and calls `Flush` once for each frame.
 
 XenoAtom.Reactive targets `net10.0` and `net11.0`. `[Bindable]` needs C# 14, which comes with the SDK of .NET 10. There is no generator for other languages.
 
-The library has no code for a single operating system. Its tests run on Linux for each change. Nobody has tested it in a browser or on a phone.
+The library has no code for a single operating system. The CI runs its tests on Linux. It is not tested in a browser or on a phone.
 
 Versions follow [Semantic Versioning](https://semver.org): the public API only grows until the next major version. Types that an editor does not suggest, such as `BindableStorage`, are only for the code of the generator.
 

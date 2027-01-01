@@ -104,6 +104,7 @@ public sealed class AsyncState<T> : IDisposable
     /// The value belongs to another thread, or the current run cannot write it: it only reads, or has read the value or
     /// <see cref="IsLoading"/> before.
     /// </exception>
+    /// <exception cref="AggregateException">A callback of the token of the canceled load has thrown.</exception>
     public void Reload()
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
@@ -118,6 +119,7 @@ public sealed class AsyncState<T> : IDisposable
     /// Cancels a load that is running. The value stays as it is, and <see cref="IsLoading"/> becomes <see langword="false"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">The value belongs to another thread.</exception>
+    /// <exception cref="AggregateException">A callback of the token of the canceled load has thrown.</exception>
     public void Dispose()
     {
         _value.VerifyAccess();
