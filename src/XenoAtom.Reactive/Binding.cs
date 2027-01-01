@@ -267,8 +267,8 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// any time. A write throws when the source is read-only, such as a <see cref="Computed{T}"/>.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
-    /// The property cannot be bound, because it is read-only, in a record, or not a <see cref="BindableAttribute"/> property, the source
-    /// follows this property itself, the object belongs to another thread, or the current run cannot write the property.
+    /// The binding is empty, the property cannot be bound, because it is read-only, in a record, or not a <see cref="BindableAttribute"/>
+    /// property, the source follows this property itself, the object belongs to another thread, or the current run cannot write the property.
     /// </exception>
     public void BindTo(Source<T> source)
     {
@@ -282,7 +282,7 @@ public readonly struct Binding<T>(object owner, BindingAccessor<T> accessor) : I
     /// Ends the following of a source. The property keeps the last value. Nothing happens when it follows none.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// The property cannot be bound, the object belongs to another thread, or the current run cannot write the property.
+    /// The binding is empty, the property cannot be bound, the object belongs to another thread, or the current run cannot write the property.
     /// </exception>
     public void Unbind()
     {

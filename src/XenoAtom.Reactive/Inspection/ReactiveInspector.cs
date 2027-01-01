@@ -125,7 +125,7 @@ public static class ReactiveInspector
     /// <param name="value">The value. A write to the property changes it.</param>
     /// <returns>The override. It ends by itself when the app binds or unbinds the property.</returns>
     /// <exception cref="InvalidOperationException">
-    /// The property cannot be bound, see <see cref="Binding{T}.BindTo"/>, or its object belongs to another thread.
+    /// The binding is empty, the property cannot be bound, see <see cref="Binding{T}.BindTo"/>, or its object belongs to another thread.
     /// </exception>
     public static PropertyOverride Override<T>(Binding<T> property, T value) => PropertyOverride<T>.Create(property, value);
 }
